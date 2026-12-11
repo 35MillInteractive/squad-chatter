@@ -1,0 +1,69 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install test dependencies
+        run: python -m pip install -r tests/requirements.txt
+
+      - name: Run Python tests
+        run: python tests/run_tests.py
+
+      - name: Install PowerShell
+        run: |
+          if ! command -v pwsh >/dev/null 2>&1; then
+            curl -fsSL -o /tmp/powershell.deb \
+              https://github.com/PowerShell/PowerShell/releases/download/v7.4.6/powershell_7.4.6-1.deb_amd64.deb
+            sudo apt-get update
+            sudo dpkg -i /tmp/powershell.deb || sudo apt-get install -f -y
+          fi
+          pwsh -NoProfile -Command '$PSVersionTable.PSVersion.ToString()'
+
+      - name: Parse the installer
+        run: |
+          pwsh -NoProfile -Command "Set-PSRepository -Name PSGallery -InstallationPolicy Trusted; Install-Module PSScriptAnalyzer -Scope CurrentUser -Force"
+          pwsh -NoProfile -File installer/parse-check.ps1
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build SquadChatter-vX.Y.Z.zip
+        run: |
+          set -euo pipefail
+          ver="${GITHUB_REF_NAME#v}"
+          rm -rf dist
+          mkdir -p dist/SquadChatter
+          cp Install-SquadChatter.bat Uninstall-SquadChatter.bat install.bat \
+            README.md LICENSE CHANGELOG.md VERSION dist/SquadChatter/
+          cp -a installer dist/SquadChatter/installer
+          cp -a squadchatter dist/SquadChatter/squadchatter
+          cp -a docs dist/SquadChatter/docs
+          find dist -type d -name __pycache__ -print0 | xargs -0r rm -rf
+          (cd dist && zip -r "SquadChatter-v${ver}.zip" SquadChatter)
+          echo "Built dist/SquadChatter-v${ver}.zip"
+
+      - name: Publish the GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/SquadChatter-v*.zip
+          body_path: CHANGELOG.md
+          generate_release_notes: false

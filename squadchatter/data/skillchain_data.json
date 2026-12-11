@@ -1,0 +1,4825 @@
+{
+ "_help": "Generated from LandSandBoat data (data/weapon_skills.yaml, battleutils skillchain_map + magic-element table, action.cpp add-effect ids), with weapon-skill classes and skillchain properties cross-checked against BG-Wiki. 'category': normal | relic | mythic | ergon | empyrean | aeonic | joke | later_other. 'era': 75 = fits a 75-cap game (skill req <=250, plus relic/mythic WS which BG-Wiki lists at Lv75); later = post-75 content (all kept so any WS your server really uses can still be chained). 'confidence' (non-normal rows): high/medium. Edit freely.",
+ "skillchains": {
+  "transfixion": {
+   "name": "Transfixion",
+   "tier": 1,
+   "burst": [
+    "Light"
+   ]
+  },
+  "compression": {
+   "name": "Compression",
+   "tier": 1,
+   "burst": [
+    "Darkness"
+   ]
+  },
+  "liquefaction": {
+   "name": "Liquefaction",
+   "tier": 1,
+   "burst": [
+    "Fire"
+   ]
+  },
+  "scission": {
+   "name": "Scission",
+   "tier": 1,
+   "burst": [
+    "Earth"
+   ]
+  },
+  "reverberation": {
+   "name": "Reverberation",
+   "tier": 1,
+   "burst": [
+    "Water"
+   ]
+  },
+  "detonation": {
+   "name": "Detonation",
+   "tier": 1,
+   "burst": [
+    "Wind"
+   ]
+  },
+  "induration": {
+   "name": "Induration",
+   "tier": 1,
+   "burst": [
+    "Ice"
+   ]
+  },
+  "impaction": {
+   "name": "Impaction",
+   "tier": 1,
+   "burst": [
+    "Thunder"
+   ]
+  },
+  "gravitation": {
+   "name": "Gravitation",
+   "tier": 2,
+   "burst": [
+    "Darkness",
+    "Earth"
+   ]
+  },
+  "distortion": {
+   "name": "Distortion",
+   "tier": 2,
+   "burst": [
+    "Water",
+    "Ice"
+   ]
+  },
+  "fusion": {
+   "name": "Fusion",
+   "tier": 2,
+   "burst": [
+    "Light",
+    "Fire"
+   ]
+  },
+  "fragmentation": {
+   "name": "Fragmentation",
+   "tier": 2,
+   "burst": [
+    "Wind",
+    "Thunder"
+   ]
+  },
+  "light": {
+   "name": "Light",
+   "tier": 3,
+   "burst": [
+    "Light",
+    "Fire",
+    "Wind",
+    "Thunder"
+   ]
+  },
+  "darkness": {
+   "name": "Darkness",
+   "tier": 3,
+   "burst": [
+    "Darkness",
+    "Earth",
+    "Water",
+    "Ice"
+   ]
+  },
+  "light_ii": {
+   "name": "Radiance",
+   "tier": 4,
+   "burst": [
+    "Light",
+    "Fire",
+    "Wind",
+    "Thunder"
+   ]
+  },
+  "darkness_ii": {
+   "name": "Umbra",
+   "tier": 4,
+   "burst": [
+    "Darkness",
+    "Earth",
+    "Water",
+    "Ice"
+   ]
+  }
+ },
+ "chain": [
+  [
+   "light",
+   "light",
+   "light_ii"
+  ],
+  [
+   "darkness",
+   "darkness",
+   "darkness_ii"
+  ],
+  [
+   "distortion",
+   "gravitation",
+   "darkness"
+  ],
+  [
+   "fragmentation",
+   "gravitation",
+   "fragmentation"
+  ],
+  [
+   "gravitation",
+   "distortion",
+   "darkness"
+  ],
+  [
+   "fusion",
+   "distortion",
+   "fusion"
+  ],
+  [
+   "gravitation",
+   "fusion",
+   "gravitation"
+  ],
+  [
+   "fragmentation",
+   "fusion",
+   "light"
+  ],
+  [
+   "distortion",
+   "fragmentation",
+   "distortion"
+  ],
+  [
+   "fusion",
+   "fragmentation",
+   "light"
+  ],
+  [
+   "scission",
+   "transfixion",
+   "distortion"
+  ],
+  [
+   "impaction",
+   "liquefaction",
+   "fusion"
+  ],
+  [
+   "compression",
+   "detonation",
+   "gravitation"
+  ],
+  [
+   "reverberation",
+   "induration",
+   "fragmentation"
+  ],
+  [
+   "compression",
+   "transfixion",
+   "compression"
+  ],
+  [
+   "reverberation",
+   "transfixion",
+   "reverberation"
+  ],
+  [
+   "transfixion",
+   "compression",
+   "transfixion"
+  ],
+  [
+   "detonation",
+   "compression",
+   "detonation"
+  ],
+  [
+   "scission",
+   "liquefaction",
+   "scission"
+  ],
+  [
+   "liquefaction",
+   "scission",
+   "liquefaction"
+  ],
+  [
+   "reverberation",
+   "scission",
+   "reverberation"
+  ],
+  [
+   "detonation",
+   "scission",
+   "detonation"
+  ],
+  [
+   "induration",
+   "reverberation",
+   "induration"
+  ],
+  [
+   "impaction",
+   "reverberation",
+   "impaction"
+  ],
+  [
+   "scission",
+   "detonation",
+   "scission"
+  ],
+  [
+   "compression",
+   "induration",
+   "compression"
+  ],
+  [
+   "impaction",
+   "induration",
+   "impaction"
+  ],
+  [
+   "liquefaction",
+   "impaction",
+   "liquefaction"
+  ],
+  [
+   "detonation",
+   "impaction",
+   "detonation"
+  ]
+ ],
+ "add_effect_messages": {
+  "288": "light",
+  "385": "light",
+  "289": "darkness",
+  "386": "darkness",
+  "290": "gravitation",
+  "387": "gravitation",
+  "291": "fragmentation",
+  "388": "fragmentation",
+  "292": "distortion",
+  "389": "distortion",
+  "293": "fusion",
+  "390": "fusion",
+  "294": "compression",
+  "391": "compression",
+  "295": "liquefaction",
+  "392": "liquefaction",
+  "296": "induration",
+  "393": "induration",
+  "297": "reverberation",
+  "394": "reverberation",
+  "298": "transfixion",
+  "395": "transfixion",
+  "299": "scission",
+  "396": "scission",
+  "300": "detonation",
+  "397": "detonation",
+  "301": "impaction",
+  "398": "impaction",
+  "302": "light_ii",
+  "399": "light_ii",
+  "303": "darkness_ii",
+  "400": "darkness_ii"
+ },
+ "proc_kind": {
+  "1": "light",
+  "2": "darkness",
+  "3": "gravitation",
+  "4": "fragmentation",
+  "5": "distortion",
+  "6": "fusion",
+  "7": "compression",
+  "8": "liquefaction",
+  "9": "induration",
+  "10": "reverberation",
+  "11": "transfixion",
+  "12": "scission",
+  "13": "detonation",
+  "14": "impaction",
+  "15": "light_ii",
+  "16": "darkness_ii"
+ },
+ "weaponskills": [
+  {
+   "id": 1,
+   "name": "Combo",
+   "key": "combo",
+   "skill": "hand_to_hand",
+   "jobs": [
+    "war",
+    "mnk",
+    "thf",
+    "nin",
+    "pup",
+    "dnc"
+   ],
+   "skill_req": 5,
+   "sc": [
+    "impaction"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 2,
+   "name": "Shoulder Tackle",
+   "key": "shoulder_tackle",
+   "skill": "hand_to_hand",
+   "jobs": [
+    "war",
+    "mnk",
+    "thf",
+    "nin",
+    "pup",
+    "dnc"
+   ],
+   "skill_req": 40,
+   "sc": [
+    "reverberation",
+    "impaction"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 3,
+   "name": "One Inch Punch",
+   "key": "one_inch_punch",
+   "skill": "hand_to_hand",
+   "jobs": [
+    "mnk",
+    "pup"
+   ],
+   "skill_req": 75,
+   "sc": [
+    "compression"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 4,
+   "name": "Backhand Blow",
+   "key": "backhand_blow",
+   "skill": "hand_to_hand",
+   "jobs": [
+    "war",
+    "mnk",
+    "thf",
+    "nin",
+    "pup",
+    "dnc"
+   ],
+   "skill_req": 100,
+   "sc": [
+    "detonation"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 5,
+   "name": "Raging Fists",
+   "key": "raging_fists",
+   "skill": "hand_to_hand",
+   "jobs": [
+    "mnk",
+    "pup"
+   ],
+   "skill_req": 125,
+   "sc": [
+    "impaction"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 6,
+   "name": "Spinning Attack",
+   "key": "spinning_attack",
+   "skill": "hand_to_hand",
+   "jobs": [
+    "war",
+    "mnk",
+    "thf",
+    "nin",
+    "pup",
+    "dnc"
+   ],
+   "skill_req": 150,
+   "sc": [
+    "liquefaction",
+    "impaction"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 7,
+   "name": "Howling Fist",
+   "key": "howling_fist",
+   "skill": "hand_to_hand",
+   "jobs": [
+    "mnk",
+    "pup"
+   ],
+   "skill_req": 200,
+   "sc": [
+    "transfixion",
+    "impaction"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 8,
+   "name": "Dragon Kick",
+   "key": "dragon_kick",
+   "skill": "hand_to_hand",
+   "jobs": [
+    "mnk",
+    "pup"
+   ],
+   "skill_req": 225,
+   "sc": [
+    "fragmentation"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 9,
+   "name": "Asuran Fists",
+   "key": "asuran_fists",
+   "skill": "hand_to_hand",
+   "jobs": [
+    "mnk",
+    "pup"
+   ],
+   "skill_req": 250,
+   "sc": [
+    "gravitation",
+    "liquefaction"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 10,
+   "name": "Final Heaven",
+   "key": "final_heaven",
+   "skill": "hand_to_hand",
+   "jobs": [
+    "mnk"
+   ],
+   "skill_req": null,
+   "sc": [
+    "light",
+    "fusion"
+   ],
+   "era": "75",
+   "category": "relic",
+   "weapon": "Spharai",
+   "aftermath": "Relic Aftermath (+10 Subtle Blow), 20/40/60 s at 1000/2000/3000 TP (BG-Wiki values for the 75-119 versions; exact 75-era numbers may differ)",
+   "note": "Relic WS. Unlocked by the relic weapon (stage 3+ only in Dynamis per BG-Wiki) - the weapon's final form.",
+   "confidence": "high"
+  },
+  {
+   "id": 11,
+   "name": "Ascetic's Fury",
+   "key": "ascetics_fury",
+   "skill": "hand_to_hand",
+   "jobs": [
+    "mnk"
+   ],
+   "skill_req": null,
+   "sc": [
+    "fusion",
+    "transfixion"
+   ],
+   "era": "75",
+   "category": "mythic",
+   "weapon": "Glanzfaust",
+   "aftermath": "Mythic Aftermath L1/L2/L3 at 1000/2000/3000 TP: Accuracy / Attack / occasionally attacks twice (40%), 1 / 1.5 / 2 min on 75 versions (BG-Wiki)",
+   "confidence": "medium"
+  },
+  {
+   "id": 12,
+   "name": "Stringing Pummel",
+   "key": "stringing_pummel",
+   "skill": "hand_to_hand",
+   "jobs": [
+    "pup"
+   ],
+   "skill_req": null,
+   "sc": [
+    "gravitation",
+    "liquefaction"
+   ],
+   "era": "75",
+   "category": "mythic",
+   "weapon": "Kenkonken",
+   "aftermath": "Mythic Aftermath L1/L2/L3 at 1000/2000/3000 TP: Accuracy / Attack / occasionally attacks twice (40%), 1 / 1.5 / 2 min on 75 versions (BG-Wiki)",
+   "confidence": "medium"
+  },
+  {
+   "id": 13,
+   "name": "Tornado Kick",
+   "key": "tornado_kick",
+   "skill": "hand_to_hand",
+   "jobs": [
+    "mnk",
+    "pup"
+   ],
+   "skill_req": 300,
+   "sc": [
+    "induration",
+    "impaction",
+    "detonation"
+   ],
+   "era": "later",
+   "category": "normal"
+  },
+  {
+   "id": 14,
+   "name": "Victory Smite",
+   "key": "victory_smite",
+   "skill": "hand_to_hand",
+   "jobs": [
+    "mnk",
+    "pup"
+   ],
+   "skill_req": null,
+   "sc": [
+    "light",
+    "fragmentation"
+   ],
+   "era": "later",
+   "category": "empyrean",
+   "weapon": "Verethragna",
+   "aftermath": "Empyrean Aftermath: occasional double/triple damage, scales with TP (BG-Wiki). Weapon is Lv80+ Abyssea-era",
+   "note": "Abyssea-era (Lv80+ weapon, WS Lv85 per BG-Wiki). Not in a 75-cap ToAU game unless the Altonis mod adds it.",
+   "confidence": "high"
+  },
+  {
+   "id": 15,
+   "name": "Shijin Spiral",
+   "key": "shijin_spiral",
+   "skill": "hand_to_hand",
+   "jobs": [
+    "mnk",
+    "pup"
+   ],
+   "skill_req": 357,
+   "sc": [
+    "fusion",
+    "reverberation"
+   ],
+   "era": "later",
+   "category": "aeonic",
+   "weapon": "Godhands",
+   "aftermath": "Aeonic Aftermath: boosts skillchain/magic-burst damage and enables Radiance/Umbra (BG-Wiki). Lv99-era",
+   "note": "Lv99-era Aeonic WS (BG-Wiki). Aeonic gear also gives it a Level-3 property (see sc_aeonic).",
+   "confidence": "medium",
+   "sc_aeonic": [
+    "light",
+    "fusion",
+    "reverberation"
+   ]
+  },
+  {
+   "id": 16,
+   "name": "Wasp Sting",
+   "key": "wasp_sting",
+   "skill": "dagger",
+   "jobs": [
+    "war",
+    "blm",
+    "rdm",
+    "thf",
+    "pld",
+    "drk",
+    "bst",
+    "brd",
+    "rng",
+    "sam",
+    "nin",
+    "drg",
+    "smn",
+    "cor",
+    "pup",
+    "dnc",
+    "sch",
+    "geo"
+   ],
+   "skill_req": 5,
+   "sc": [
+    "scission"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 17,
+   "name": "Viper Bite",
+   "key": "viper_bite",
+   "skill": "dagger",
+   "jobs": [
+    "rdm",
+    "thf",
+    "brd",
+    "rng",
+    "nin",
+    "dnc"
+   ],
+   "skill_req": 100,
+   "sc": [
+    "scission"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 18,
+   "name": "Shadowstitch",
+   "key": "shadowstitch",
+   "skill": "dagger",
+   "jobs": [
+    "war",
+    "blm",
+    "rdm",
+    "thf",
+    "pld",
+    "drk",
+    "bst",
+    "brd",
+    "rng",
+    "sam",
+    "nin",
+    "drg",
+    "smn",
+    "cor",
+    "pup",
+    "dnc",
+    "sch",
+    "geo"
+   ],
+   "skill_req": 70,
+   "sc": [
+    "reverberation"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 19,
+   "name": "Gust Slash",
+   "key": "gust_slash",
+   "skill": "dagger",
+   "jobs": [
+    "war",
+    "blm",
+    "rdm",
+    "thf",
+    "pld",
+    "drk",
+    "bst",
+    "brd",
+    "rng",
+    "sam",
+    "nin",
+    "drg",
+    "smn",
+    "cor",
+    "pup",
+    "dnc",
+    "sch",
+    "geo"
+   ],
+   "skill_req": 40,
+   "sc": [
+    "detonation"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 20,
+   "name": "Cyclone",
+   "key": "cyclone",
+   "skill": "dagger",
+   "jobs": [
+    "rdm",
+    "thf",
+    "brd",
+    "rng",
+    "nin",
+    "dnc"
+   ],
+   "skill_req": 125,
+   "sc": [
+    "detonation",
+    "impaction"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 21,
+   "name": "Energy Steal",
+   "key": "energy_steal",
+   "skill": "dagger",
+   "jobs": [
+    "war",
+    "blm",
+    "rdm",
+    "thf",
+    "pld",
+    "drk",
+    "bst",
+    "brd",
+    "rng",
+    "sam",
+    "nin",
+    "drg",
+    "smn",
+    "cor",
+    "pup",
+    "dnc",
+    "sch",
+    "geo"
+   ],
+   "skill_req": 150,
+   "sc": [],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 22,
+   "name": "Energy Drain",
+   "key": "energy_drain",
+   "skill": "dagger",
+   "jobs": [
+    "rdm",
+    "thf",
+    "brd",
+    "rng",
+    "nin",
+    "dnc"
+   ],
+   "skill_req": 175,
+   "sc": [],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 23,
+   "name": "Dancing Edge",
+   "key": "dancing_edge",
+   "skill": "dagger",
+   "jobs": [
+    "thf",
+    "dnc"
+   ],
+   "skill_req": 200,
+   "sc": [
+    "scission",
+    "detonation"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 24,
+   "name": "Shark Bite",
+   "key": "shark_bite",
+   "skill": "dagger",
+   "jobs": [
+    "thf",
+    "dnc"
+   ],
+   "skill_req": 225,
+   "sc": [
+    "fragmentation"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 25,
+   "name": "Evisceration",
+   "key": "evisceration",
+   "skill": "dagger",
+   "jobs": [
+    "war",
+    "rdm",
+    "thf",
+    "bst",
+    "brd",
+    "rng",
+    "nin",
+    "cor",
+    "dnc"
+   ],
+   "skill_req": 230,
+   "sc": [
+    "gravitation",
+    "transfixion"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 26,
+   "name": "Mercy Stroke",
+   "key": "mercy_stroke",
+   "skill": "dagger",
+   "jobs": [
+    "rdm",
+    "thf",
+    "brd"
+   ],
+   "skill_req": null,
+   "sc": [
+    "darkness",
+    "gravitation"
+   ],
+   "era": "75",
+   "category": "relic",
+   "weapon": "Mandau",
+   "aftermath": "Relic Aftermath (+5% Crit Rate), 20/40/60 s at 1000/2000/3000 TP (BG-Wiki values for the 75-119 versions; exact 75-era numbers may differ)",
+   "note": "Relic WS. Unlocked by the relic weapon (stage 3+ only in Dynamis per BG-Wiki) - the weapon's final form.",
+   "confidence": "high"
+  },
+  {
+   "id": 27,
+   "name": "Mandalic Stab",
+   "key": "mandalic_stab",
+   "skill": "dagger",
+   "jobs": [
+    "thf"
+   ],
+   "skill_req": null,
+   "sc": [
+    "fusion",
+    "compression"
+   ],
+   "era": "75",
+   "category": "mythic",
+   "weapon": "Vajra",
+   "aftermath": "Mythic Aftermath L1/L2/L3 at 1000/2000/3000 TP: Accuracy / Attack / occasionally attacks twice (40%), 1 / 1.5 / 2 min on 75 versions (BG-Wiki)",
+   "confidence": "medium"
+  },
+  {
+   "id": 28,
+   "name": "Mordant Rime",
+   "key": "mordant_rime",
+   "skill": "dagger",
+   "jobs": [
+    "brd"
+   ],
+   "skill_req": null,
+   "sc": [
+    "fragmentation",
+    "distortion"
+   ],
+   "era": "75",
+   "category": "mythic",
+   "weapon": "Carnwenhan",
+   "aftermath": "Mythic Aftermath L1/L2/L3 at 1000/2000/3000 TP: Accuracy / Attack / occasionally attacks twice (40%), 1 / 1.5 / 2 min on 75 versions (BG-Wiki)",
+   "confidence": "medium"
+  },
+  {
+   "id": 29,
+   "name": "Pyrrhic Kleos",
+   "key": "pyrrhic_kleos",
+   "skill": "dagger",
+   "jobs": [
+    "dnc"
+   ],
+   "skill_req": null,
+   "sc": [
+    "distortion",
+    "scission"
+   ],
+   "era": "75",
+   "category": "mythic",
+   "weapon": "Terpsichore",
+   "aftermath": "Mythic Aftermath L1/L2/L3 at 1000/2000/3000 TP: Accuracy / Attack / occasionally attacks twice (40%), 1 / 1.5 / 2 min on 75 versions (BG-Wiki)",
+   "note": "DNC is a Wings-of-the-Goddess job: only relevant if your server/mod has DNC",
+   "confidence": "medium"
+  },
+  {
+   "id": 30,
+   "name": "Aeolian Edge",
+   "key": "aeolian_edge",
+   "skill": "dagger",
+   "jobs": [
+    "rdm",
+    "thf",
+    "brd",
+    "rng",
+    "nin",
+    "dnc"
+   ],
+   "skill_req": 290,
+   "sc": [
+    "scission",
+    "detonation",
+    "impaction"
+   ],
+   "era": "later",
+   "category": "normal"
+  },
+  {
+   "id": 31,
+   "name": "Rudra's Storm",
+   "key": "rudras_storm",
+   "skill": "dagger",
+   "jobs": [
+    "thf",
+    "brd",
+    "dnc"
+   ],
+   "skill_req": null,
+   "sc": [
+    "darkness",
+    "distortion"
+   ],
+   "era": "later",
+   "category": "empyrean",
+   "weapon": "Twashtar",
+   "aftermath": "Empyrean Aftermath: occasional double/triple damage, scales with TP (BG-Wiki). Weapon is Lv80+ Abyssea-era",
+   "note": "Abyssea-era (Lv80+ weapon, WS Lv85 per BG-Wiki). Not in a 75-cap ToAU game unless the Altonis mod adds it.",
+   "confidence": "high"
+  },
+  {
+   "id": 32,
+   "name": "Fast Blade",
+   "key": "fast_blade",
+   "skill": "sword",
+   "jobs": [
+    "war",
+    "rdm",
+    "thf",
+    "pld",
+    "drk",
+    "bst",
+    "brd",
+    "rng",
+    "sam",
+    "nin",
+    "drg",
+    "blu",
+    "cor",
+    "dnc",
+    "run"
+   ],
+   "skill_req": 5,
+   "sc": [
+    "scission"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 33,
+   "name": "Burning Blade",
+   "key": "burning_blade",
+   "skill": "sword",
+   "jobs": [
+    "war",
+    "rdm",
+    "thf",
+    "pld",
+    "drk",
+    "bst",
+    "brd",
+    "rng",
+    "sam",
+    "nin",
+    "drg",
+    "blu",
+    "cor",
+    "dnc",
+    "run"
+   ],
+   "skill_req": 30,
+   "sc": [
+    "liquefaction"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 34,
+   "name": "Red Lotus Blade",
+   "key": "red_lotus_blade",
+   "skill": "sword",
+   "jobs": [
+    "war",
+    "rdm",
+    "pld",
+    "drk",
+    "blu",
+    "run"
+   ],
+   "skill_req": 50,
+   "sc": [
+    "liquefaction",
+    "detonation"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 35,
+   "name": "Flat Blade",
+   "key": "flat_blade",
+   "skill": "sword",
+   "jobs": [
+    "war",
+    "rdm",
+    "thf",
+    "pld",
+    "drk",
+    "bst",
+    "brd",
+    "rng",
+    "sam",
+    "nin",
+    "drg",
+    "blu",
+    "cor",
+    "dnc",
+    "run"
+   ],
+   "skill_req": 75,
+   "sc": [
+    "impaction"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 36,
+   "name": "Shining Blade",
+   "key": "shining_blade",
+   "skill": "sword",
+   "jobs": [
+    "war",
+    "rdm",
+    "thf",
+    "pld",
+    "drk",
+    "bst",
+    "brd",
+    "rng",
+    "sam",
+    "nin",
+    "drg",
+    "blu",
+    "cor",
+    "dnc",
+    "run"
+   ],
+   "skill_req": 100,
+   "sc": [
+    "scission"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 37,
+   "name": "Seraph Blade",
+   "key": "seraph_blade",
+   "skill": "sword",
+   "jobs": [
+    "war",
+    "rdm",
+    "pld",
+    "drk",
+    "blu",
+    "run"
+   ],
+   "skill_req": 125,
+   "sc": [
+    "scission"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 38,
+   "name": "Circle Blade",
+   "key": "circle_blade",
+   "skill": "sword",
+   "jobs": [
+    "war",
+    "rdm",
+    "thf",
+    "pld",
+    "drk",
+    "bst",
+    "brd",
+    "rng",
+    "sam",
+    "nin",
+    "drg",
+    "blu",
+    "cor",
+    "dnc",
+    "run"
+   ],
+   "skill_req": 150,
+   "sc": [
+    "reverberation",
+    "impaction"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 39,
+   "name": "Spirits Within",
+   "key": "spirits_within",
+   "skill": "sword",
+   "jobs": [
+    "war",
+    "rdm",
+    "thf",
+    "pld",
+    "drk",
+    "bst",
+    "brd",
+    "rng",
+    "sam",
+    "nin",
+    "drg",
+    "blu",
+    "cor",
+    "dnc",
+    "run"
+   ],
+   "skill_req": 175,
+   "sc": [],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 40,
+   "name": "Vorpal Blade",
+   "key": "vorpal_blade",
+   "skill": "sword",
+   "jobs": [
+    "war",
+    "rdm",
+    "pld",
+    "drk",
+    "blu",
+    "run"
+   ],
+   "skill_req": 200,
+   "sc": [
+    "scission",
+    "impaction"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 41,
+   "name": "Swift Blade",
+   "key": "swift_blade",
+   "skill": "sword",
+   "jobs": [
+    "pld",
+    "run"
+   ],
+   "skill_req": 225,
+   "sc": [
+    "gravitation"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 42,
+   "name": "Savage Blade",
+   "key": "savage_blade",
+   "skill": "sword",
+   "jobs": [
+    "war",
+    "rdm",
+    "pld",
+    "drk",
+    "blu",
+    "cor",
+    "run"
+   ],
+   "skill_req": 240,
+   "sc": [
+    "fragmentation",
+    "scission"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 43,
+   "name": "Knights of Round",
+   "key": "knights_of_round",
+   "skill": "sword",
+   "jobs": [
+    "rdm",
+    "pld"
+   ],
+   "skill_req": null,
+   "sc": [
+    "light",
+    "fusion"
+   ],
+   "era": "75",
+   "category": "relic",
+   "weapon": "Excalibur",
+   "aftermath": "Relic Aftermath (Regen +10 HP/tick), 20/40/60 s at 1000/2000/3000 TP (BG-Wiki values for the 75-119 versions; exact 75-era numbers may differ)",
+   "note": "Relic WS. Unlocked by the relic weapon (stage 3+ only in Dynamis per BG-Wiki) - the weapon's final form.",
+   "confidence": "high"
+  },
+  {
+   "id": 44,
+   "name": "Death Blossom",
+   "key": "death_blossom",
+   "skill": "sword",
+   "jobs": [
+    "rdm"
+   ],
+   "skill_req": null,
+   "sc": [
+    "fragmentation",
+    "distortion"
+   ],
+   "era": "75",
+   "category": "mythic",
+   "weapon": "Murgleis",
+   "aftermath": "Mythic Aftermath L1/L2/L3 at 1000/2000/3000 TP: Accuracy / Attack / occasionally attacks twice (40%), 1 / 1.5 / 2 min on 75 versions (BG-Wiki)",
+   "confidence": "medium"
+  },
+  {
+   "id": 45,
+   "name": "Atonement",
+   "key": "atonement",
+   "skill": "sword",
+   "jobs": [
+    "pld"
+   ],
+   "skill_req": null,
+   "sc": [
+    "fusion",
+    "reverberation"
+   ],
+   "era": "75",
+   "category": "mythic",
+   "weapon": "Burtgang",
+   "aftermath": "Mythic Aftermath L1/L2/L3 at 1000/2000/3000 TP: Accuracy / Attack / occasionally attacks twice (40%), 1 / 1.5 / 2 min on 75 versions (BG-Wiki)",
+   "note": "enmity-based damage",
+   "confidence": "medium"
+  },
+  {
+   "id": 46,
+   "name": "Expiacion",
+   "key": "expiacion",
+   "skill": "sword",
+   "jobs": [
+    "blu"
+   ],
+   "skill_req": null,
+   "sc": [
+    "distortion",
+    "scission"
+   ],
+   "era": "75",
+   "category": "mythic",
+   "weapon": "Tizona",
+   "aftermath": "Mythic Aftermath L1/L2/L3 at 1000/2000/3000 TP: Accuracy / Attack / occasionally attacks twice (40%), 1 / 1.5 / 2 min on 75 versions (BG-Wiki)",
+   "confidence": "medium"
+  },
+  {
+   "id": 47,
+   "name": "Sanguine Blade",
+   "key": "sanguine_blade",
+   "skill": "sword",
+   "jobs": [
+    "war",
+    "rdm",
+    "pld",
+    "drk",
+    "blu",
+    "run"
+   ],
+   "skill_req": 300,
+   "sc": [],
+   "era": "later",
+   "category": "normal"
+  },
+  {
+   "id": 48,
+   "name": "Hard Slash",
+   "key": "hard_slash",
+   "skill": "great_sword",
+   "jobs": [
+    "war",
+    "pld",
+    "drk",
+    "run"
+   ],
+   "skill_req": 5,
+   "sc": [
+    "scission"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 49,
+   "name": "Power Slash",
+   "key": "power_slash",
+   "skill": "great_sword",
+   "jobs": [
+    "war",
+    "pld",
+    "drk",
+    "run"
+   ],
+   "skill_req": 30,
+   "sc": [
+    "transfixion"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 50,
+   "name": "Frostbite",
+   "key": "frostbite",
+   "skill": "great_sword",
+   "jobs": [
+    "war",
+    "pld",
+    "drk",
+    "run"
+   ],
+   "skill_req": 70,
+   "sc": [
+    "induration"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 51,
+   "name": "Freezebite",
+   "key": "freezebite",
+   "skill": "great_sword",
+   "jobs": [
+    "war",
+    "pld",
+    "drk",
+    "run"
+   ],
+   "skill_req": 100,
+   "sc": [
+    "induration",
+    "detonation"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 52,
+   "name": "Shockwave",
+   "key": "shockwave",
+   "skill": "great_sword",
+   "jobs": [
+    "war",
+    "pld",
+    "drk",
+    "run"
+   ],
+   "skill_req": 150,
+   "sc": [
+    "reverberation"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 53,
+   "name": "Crescent Moon",
+   "key": "crescent_moon",
+   "skill": "great_sword",
+   "jobs": [
+    "war",
+    "pld",
+    "drk",
+    "run"
+   ],
+   "skill_req": 175,
+   "sc": [
+    "scission"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 54,
+   "name": "Sickle Moon",
+   "key": "sickle_moon",
+   "skill": "great_sword",
+   "jobs": [
+    "pld",
+    "drk",
+    "run"
+   ],
+   "skill_req": 200,
+   "sc": [
+    "scission",
+    "impaction"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 55,
+   "name": "Spinning Slash",
+   "key": "spinning_slash",
+   "skill": "great_sword",
+   "jobs": [
+    "pld",
+    "drk",
+    "run"
+   ],
+   "skill_req": 225,
+   "sc": [
+    "fragmentation"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 56,
+   "name": "Ground Strike",
+   "key": "ground_strike",
+   "skill": "great_sword",
+   "jobs": [
+    "war",
+    "pld",
+    "drk",
+    "run"
+   ],
+   "skill_req": 250,
+   "sc": [
+    "fragmentation",
+    "distortion"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 57,
+   "name": "Scourge",
+   "key": "scourge",
+   "skill": "great_sword",
+   "jobs": [
+    "war",
+    "pld",
+    "drk"
+   ],
+   "skill_req": null,
+   "sc": [
+    "light",
+    "fusion"
+   ],
+   "era": "75",
+   "category": "relic",
+   "weapon": "Ragnarok",
+   "aftermath": "Relic Aftermath (+5% Crit Rate), 20/40/60 s at 1000/2000/3000 TP (BG-Wiki values for the 75-119 versions; exact 75-era numbers may differ)",
+   "note": "Relic WS. Unlocked by the relic weapon (stage 3+ only in Dynamis per BG-Wiki) - the weapon's final form.",
+   "confidence": "high"
+  },
+  {
+   "id": 58,
+   "name": "Herculean Slash",
+   "key": "herculean_slash",
+   "skill": "great_sword",
+   "jobs": [
+    "war",
+    "pld",
+    "drk",
+    "run"
+   ],
+   "skill_req": 290,
+   "sc": [
+    "induration",
+    "detonation",
+    "impaction"
+   ],
+   "era": "later",
+   "category": "normal"
+  },
+  {
+   "id": 59,
+   "name": "Torcleaver",
+   "key": "torcleaver",
+   "skill": "great_sword",
+   "jobs": [
+    "pld",
+    "drk"
+   ],
+   "skill_req": null,
+   "sc": [
+    "light",
+    "distortion"
+   ],
+   "era": "later",
+   "category": "empyrean",
+   "weapon": "Caladbolg",
+   "aftermath": "Empyrean Aftermath: occasional double/triple damage, scales with TP (BG-Wiki). Weapon is Lv80+ Abyssea-era",
+   "note": "Abyssea-era (Lv80+ weapon, WS Lv85 per BG-Wiki). Not in a 75-cap ToAU game unless the Altonis mod adds it.",
+   "confidence": "high"
+  },
+  {
+   "id": 60,
+   "name": "Resolution",
+   "key": "resolution",
+   "skill": "great_sword",
+   "jobs": [
+    "war",
+    "pld",
+    "drk",
+    "run"
+   ],
+   "skill_req": 357,
+   "sc": [
+    "fragmentation",
+    "scission"
+   ],
+   "era": "later",
+   "category": "aeonic",
+   "weapon": "Lionheart",
+   "aftermath": "Aeonic Aftermath: boosts skillchain/magic-burst damage and enables Radiance/Umbra (BG-Wiki). Lv99-era",
+   "note": "Lv99-era Aeonic WS (BG-Wiki). Aeonic gear also gives it a Level-3 property (see sc_aeonic).",
+   "confidence": "medium",
+   "sc_aeonic": [
+    "light",
+    "fragmentation",
+    "scission"
+   ]
+  },
+  {
+   "id": 61,
+   "name": "Dimidiation",
+   "key": "dimidiation",
+   "skill": "great_sword",
+   "jobs": [
+    "run"
+   ],
+   "skill_req": null,
+   "sc": [
+    "light",
+    "fragmentation"
+   ],
+   "era": "later",
+   "category": "ergon",
+   "weapon": "Epeolatry (Ergon)",
+   "aftermath": "Same Mythic-style Aftermath levels (BG-Wiki); Lv99-era weapon",
+   "note": "Ergon weapon, RUN is an Adoulin job; Lv99-era",
+   "confidence": "high"
+  },
+  {
+   "id": 62,
+   "name": "Fimbulvetr",
+   "key": "fimbulvetr",
+   "skill": "great_sword",
+   "jobs": [],
+   "skill_req": null,
+   "sc": [
+    "detonation",
+    "compression",
+    "distortion"
+   ],
+   "era": "later",
+   "category": "later_other",
+   "note": "No plain skill requirement; BG-Wiki lists this as a later-era (Lv99) WS.",
+   "confidence": "medium"
+  },
+  {
+   "id": 64,
+   "name": "Raging Axe",
+   "key": "raging_axe",
+   "skill": "axe",
+   "jobs": [
+    "war",
+    "drk",
+    "bst",
+    "rng",
+    "run"
+   ],
+   "skill_req": 5,
+   "sc": [
+    "detonation",
+    "impaction"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 65,
+   "name": "Smash Axe",
+   "key": "smash_axe",
+   "skill": "axe",
+   "jobs": [
+    "war",
+    "drk",
+    "bst",
+    "rng",
+    "run"
+   ],
+   "skill_req": 40,
+   "sc": [
+    "induration",
+    "reverberation"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 66,
+   "name": "Gale Axe",
+   "key": "gale_axe",
+   "skill": "axe",
+   "jobs": [
+    "war",
+    "drk",
+    "bst",
+    "rng",
+    "run"
+   ],
+   "skill_req": 70,
+   "sc": [
+    "detonation"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 67,
+   "name": "Avalanche Axe",
+   "key": "avalanche_axe",
+   "skill": "axe",
+   "jobs": [
+    "war",
+    "drk",
+    "bst",
+    "rng",
+    "run"
+   ],
+   "skill_req": 100,
+   "sc": [
+    "scission",
+    "impaction"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 68,
+   "name": "Spinning Axe",
+   "key": "spinning_axe",
+   "skill": "axe",
+   "jobs": [
+    "war",
+    "drk",
+    "bst",
+    "run"
+   ],
+   "skill_req": 150,
+   "sc": [
+    "liquefaction",
+    "scission",
+    "impaction"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 69,
+   "name": "Rampage",
+   "key": "rampage",
+   "skill": "axe",
+   "jobs": [
+    "war",
+    "drk",
+    "bst",
+    "rng",
+    "run"
+   ],
+   "skill_req": 175,
+   "sc": [
+    "scission"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 70,
+   "name": "Calamity",
+   "key": "calamity",
+   "skill": "axe",
+   "jobs": [
+    "war",
+    "bst"
+   ],
+   "skill_req": 200,
+   "sc": [
+    "scission",
+    "impaction"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 71,
+   "name": "Mistral Axe",
+   "key": "mistral_axe",
+   "skill": "axe",
+   "jobs": [
+    "war",
+    "bst"
+   ],
+   "skill_req": 225,
+   "sc": [
+    "fusion"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 72,
+   "name": "Decimation",
+   "key": "decimation",
+   "skill": "axe",
+   "jobs": [
+    "war",
+    "drk",
+    "bst",
+    "rng",
+    "run"
+   ],
+   "skill_req": 240,
+   "sc": [
+    "fusion",
+    "reverberation"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 73,
+   "name": "Onslaught",
+   "key": "onslaught",
+   "skill": "axe",
+   "jobs": [
+    "bst"
+   ],
+   "skill_req": null,
+   "sc": [
+    "darkness",
+    "gravitation"
+   ],
+   "era": "75",
+   "category": "relic",
+   "weapon": "Guttler",
+   "aftermath": "Relic Aftermath (+10% Attack), 20/40/60 s at 1000/2000/3000 TP (BG-Wiki values for the 75-119 versions; exact 75-era numbers may differ)",
+   "note": "Relic WS. Unlocked by the relic weapon (stage 3+ only in Dynamis per BG-Wiki) - the weapon's final form.",
+   "confidence": "high"
+  },
+  {
+   "id": 74,
+   "name": "Primal Rend",
+   "key": "primal_rend",
+   "skill": "axe",
+   "jobs": [
+    "bst"
+   ],
+   "skill_req": null,
+   "sc": [
+    "gravitation",
+    "reverberation"
+   ],
+   "era": "75",
+   "category": "mythic",
+   "weapon": "Aymur",
+   "aftermath": "Mythic Aftermath L1/L2/L3 at 1000/2000/3000 TP: Accuracy / Attack / occasionally attacks twice (40%), 1 / 1.5 / 2 min on 75 versions (BG-Wiki)",
+   "confidence": "medium"
+  },
+  {
+   "id": 75,
+   "name": "Bora Axe",
+   "key": "bora_axe",
+   "skill": "axe",
+   "jobs": [
+    "war",
+    "drk",
+    "bst",
+    "run"
+   ],
+   "skill_req": 290,
+   "sc": [
+    "scission",
+    "detonation"
+   ],
+   "era": "later",
+   "category": "normal"
+  },
+  {
+   "id": 76,
+   "name": "Cloudsplitter",
+   "key": "cloudsplitter",
+   "skill": "axe",
+   "jobs": [
+    "war",
+    "bst"
+   ],
+   "skill_req": null,
+   "sc": [
+    "darkness",
+    "fragmentation"
+   ],
+   "era": "later",
+   "category": "empyrean",
+   "weapon": "Farsha",
+   "aftermath": "Empyrean Aftermath: occasional double/triple damage, scales with TP (BG-Wiki). Weapon is Lv80+ Abyssea-era",
+   "note": "Abyssea-era (Lv80+ weapon, WS Lv85 per BG-Wiki). Not in a 75-cap ToAU game unless the Altonis mod adds it.",
+   "confidence": "high"
+  },
+  {
+   "id": 77,
+   "name": "Ruinator",
+   "key": "ruinator",
+   "skill": "axe",
+   "jobs": [
+    "war",
+    "drk",
+    "bst",
+    "rng",
+    "run"
+   ],
+   "skill_req": 357,
+   "sc": [
+    "distortion",
+    "detonation"
+   ],
+   "era": "later",
+   "category": "aeonic",
+   "weapon": "Tri-edge",
+   "aftermath": "Aeonic Aftermath: boosts skillchain/magic-burst damage and enables Radiance/Umbra (BG-Wiki). Lv99-era",
+   "note": "Lv99-era Aeonic WS (BG-Wiki). Aeonic gear also gives it a Level-3 property (see sc_aeonic).",
+   "confidence": "medium",
+   "sc_aeonic": [
+    "darkness",
+    "distortion",
+    "detonation"
+   ]
+  },
+  {
+   "id": 78,
+   "name": "Blitz",
+   "key": "blitz",
+   "skill": "axe",
+   "jobs": [],
+   "skill_req": null,
+   "sc": [
+    "liquefaction",
+    "impaction",
+    "fragmentation"
+   ],
+   "era": "later",
+   "category": "later_other",
+   "note": "No plain skill requirement; BG-Wiki lists this as a later-era (Lv99) WS.",
+   "confidence": "medium"
+  },
+  {
+   "id": 80,
+   "name": "Shield Break",
+   "key": "shield_break",
+   "skill": "great_axe",
+   "jobs": [
+    "war",
+    "drk",
+    "run"
+   ],
+   "skill_req": 5,
+   "sc": [
+    "impaction"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 81,
+   "name": "Iron Tempest",
+   "key": "iron_tempest",
+   "skill": "great_axe",
+   "jobs": [
+    "war",
+    "drk",
+    "run"
+   ],
+   "skill_req": 40,
+   "sc": [
+    "scission"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 82,
+   "name": "Sturmwind",
+   "key": "sturmwind",
+   "skill": "great_axe",
+   "jobs": [
+    "war",
+    "drk",
+    "run"
+   ],
+   "skill_req": 70,
+   "sc": [
+    "reverberation",
+    "scission"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 83,
+   "name": "Armor Break",
+   "key": "armor_break",
+   "skill": "great_axe",
+   "jobs": [
+    "war",
+    "drk",
+    "run"
+   ],
+   "skill_req": 100,
+   "sc": [
+    "impaction"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 84,
+   "name": "Keen Edge",
+   "key": "keen_edge",
+   "skill": "great_axe",
+   "jobs": [
+    "war",
+    "drk",
+    "run"
+   ],
+   "skill_req": 150,
+   "sc": [
+    "compression"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 85,
+   "name": "Weapon Break",
+   "key": "weapon_break",
+   "skill": "great_axe",
+   "jobs": [
+    "war",
+    "drk",
+    "run"
+   ],
+   "skill_req": 175,
+   "sc": [
+    "impaction"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 86,
+   "name": "Raging Rush",
+   "key": "raging_rush",
+   "skill": "great_axe",
+   "jobs": [
+    "war"
+   ],
+   "skill_req": 200,
+   "sc": [
+    "induration",
+    "reverberation"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 87,
+   "name": "Full Break",
+   "key": "full_break",
+   "skill": "great_axe",
+   "jobs": [
+    "war"
+   ],
+   "skill_req": 225,
+   "sc": [
+    "distortion"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 88,
+   "name": "Steel Cyclone",
+   "key": "steel_cyclone",
+   "skill": "great_axe",
+   "jobs": [
+    "war",
+    "drk",
+    "run"
+   ],
+   "skill_req": 240,
+   "sc": [
+    "distortion",
+    "detonation"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 89,
+   "name": "Metatron Torment",
+   "key": "metatron_torment",
+   "skill": "great_axe",
+   "jobs": [
+    "war"
+   ],
+   "skill_req": null,
+   "sc": [
+    "light",
+    "fusion"
+   ],
+   "era": "75",
+   "category": "relic",
+   "weapon": "Bravura",
+   "aftermath": "Relic Aftermath (-20% Damage Taken), 20/40/60 s at 1000/2000/3000 TP (BG-Wiki values for the 75-119 versions; exact 75-era numbers may differ)",
+   "note": "Relic WS. Unlocked by the relic weapon (stage 3+ only in Dynamis per BG-Wiki) - the weapon's final form.",
+   "confidence": "high"
+  },
+  {
+   "id": 90,
+   "name": "King's Justice",
+   "key": "kings_justice",
+   "skill": "great_axe",
+   "jobs": [
+    "war"
+   ],
+   "skill_req": null,
+   "sc": [
+    "fragmentation",
+    "scission"
+   ],
+   "era": "75",
+   "category": "mythic",
+   "weapon": "Conqueror",
+   "aftermath": "Mythic Aftermath L1/L2/L3 at 1000/2000/3000 TP: Accuracy / Attack / occasionally attacks twice (40%), 1 / 1.5 / 2 min on 75 versions (BG-Wiki)",
+   "confidence": "medium"
+  },
+  {
+   "id": 91,
+   "name": "Fell Cleave",
+   "key": "fell_cleave",
+   "skill": "great_axe",
+   "jobs": [
+    "war",
+    "drk",
+    "run"
+   ],
+   "skill_req": 300,
+   "sc": [
+    "scission",
+    "detonation",
+    "impaction"
+   ],
+   "era": "later",
+   "category": "normal"
+  },
+  {
+   "id": 92,
+   "name": "Ukko's Fury",
+   "key": "ukkos_fury",
+   "skill": "great_axe",
+   "jobs": [
+    "war"
+   ],
+   "skill_req": null,
+   "sc": [
+    "light",
+    "fragmentation"
+   ],
+   "era": "later",
+   "category": "empyrean",
+   "weapon": "Ukonvasara",
+   "aftermath": "Empyrean Aftermath: occasional double/triple damage, scales with TP (BG-Wiki). Weapon is Lv80+ Abyssea-era",
+   "note": "Abyssea-era (Lv80+ weapon, WS Lv85 per BG-Wiki). Not in a 75-cap ToAU game unless the Altonis mod adds it.",
+   "confidence": "high"
+  },
+  {
+   "id": 93,
+   "name": "Upheaval",
+   "key": "upheaval",
+   "skill": "great_axe",
+   "jobs": [
+    "war",
+    "drk",
+    "run"
+   ],
+   "skill_req": 357,
+   "sc": [
+    "fusion",
+    "compression"
+   ],
+   "era": "later",
+   "category": "aeonic",
+   "weapon": "Chango",
+   "aftermath": "Aeonic Aftermath: boosts skillchain/magic-burst damage and enables Radiance/Umbra (BG-Wiki). Lv99-era",
+   "note": "Lv99-era Aeonic WS (BG-Wiki). Aeonic gear also gives it a Level-3 property (see sc_aeonic).",
+   "confidence": "medium",
+   "sc_aeonic": [
+    "light",
+    "fusion",
+    "compression"
+   ]
+  },
+  {
+   "id": 94,
+   "name": "Disaster",
+   "key": "disaster",
+   "skill": "great_axe",
+   "jobs": [],
+   "skill_req": null,
+   "sc": [
+    "transfixion",
+    "scission",
+    "gravitation"
+   ],
+   "era": "later",
+   "category": "later_other",
+   "note": "No plain skill requirement; BG-Wiki lists this as a later-era (Lv99) WS.",
+   "confidence": "medium"
+  },
+  {
+   "id": 96,
+   "name": "Slice",
+   "key": "slice",
+   "skill": "scythe",
+   "jobs": [
+    "war",
+    "blm",
+    "drk",
+    "bst"
+   ],
+   "skill_req": 5,
+   "sc": [
+    "scission"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 97,
+   "name": "Dark Harvest",
+   "key": "dark_harvest",
+   "skill": "scythe",
+   "jobs": [
+    "war",
+    "blm",
+    "drk",
+    "bst"
+   ],
+   "skill_req": 30,
+   "sc": [
+    "reverberation"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 98,
+   "name": "Shadow of Death",
+   "key": "shadow_of_death",
+   "skill": "scythe",
+   "jobs": [
+    "war",
+    "drk"
+   ],
+   "skill_req": 70,
+   "sc": [
+    "induration",
+    "reverberation"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 99,
+   "name": "Nightmare Scythe",
+   "key": "nightmare_scythe",
+   "skill": "scythe",
+   "jobs": [
+    "war",
+    "blm",
+    "drk",
+    "bst"
+   ],
+   "skill_req": 100,
+   "sc": [
+    "compression",
+    "scission"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 100,
+   "name": "Spinning Scythe",
+   "key": "spinning_scythe",
+   "skill": "scythe",
+   "jobs": [
+    "war",
+    "blm",
+    "drk",
+    "bst"
+   ],
+   "skill_req": 125,
+   "sc": [
+    "reverberation",
+    "scission"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 101,
+   "name": "Vorpal Scythe",
+   "key": "vorpal_scythe",
+   "skill": "scythe",
+   "jobs": [
+    "war",
+    "blm",
+    "drk",
+    "bst"
+   ],
+   "skill_req": 150,
+   "sc": [
+    "transfixion",
+    "scission"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 102,
+   "name": "Guillotine",
+   "key": "guillotine",
+   "skill": "scythe",
+   "jobs": [
+    "drk"
+   ],
+   "skill_req": 200,
+   "sc": [
+    "induration"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 103,
+   "name": "Cross Reaper",
+   "key": "cross_reaper",
+   "skill": "scythe",
+   "jobs": [
+    "drk"
+   ],
+   "skill_req": 225,
+   "sc": [
+    "distortion"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 104,
+   "name": "Spiral Hell",
+   "key": "spiral_hell",
+   "skill": "scythe",
+   "jobs": [
+    "war",
+    "drk",
+    "bst"
+   ],
+   "skill_req": 240,
+   "sc": [
+    "distortion",
+    "scission"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 105,
+   "name": "Catastrophe",
+   "key": "catastrophe",
+   "skill": "scythe",
+   "jobs": [
+    "drk"
+   ],
+   "skill_req": null,
+   "sc": [
+    "darkness",
+    "gravitation"
+   ],
+   "era": "75",
+   "category": "relic",
+   "weapon": "Apocalypse",
+   "aftermath": "Relic Aftermath (10% Haste), 20/40/60 s at 1000/2000/3000 TP (BG-Wiki values for the 75-119 versions; exact 75-era numbers may differ)",
+   "note": "Relic WS. Unlocked by the relic weapon (stage 3+ only in Dynamis per BG-Wiki) - the weapon's final form.",
+   "confidence": "high"
+  },
+  {
+   "id": 106,
+   "name": "Insurgency",
+   "key": "insurgency",
+   "skill": "scythe",
+   "jobs": [
+    "drk"
+   ],
+   "skill_req": null,
+   "sc": [
+    "fusion",
+    "compression"
+   ],
+   "era": "75",
+   "category": "mythic",
+   "weapon": "Liberator",
+   "aftermath": "Mythic Aftermath L1/L2/L3 at 1000/2000/3000 TP: Accuracy / Attack / occasionally attacks twice (40%), 1 / 1.5 / 2 min on 75 versions (BG-Wiki)",
+   "confidence": "medium"
+  },
+  {
+   "id": 107,
+   "name": "Infernal Scythe",
+   "key": "infernal_scythe",
+   "skill": "scythe",
+   "jobs": [
+    "war",
+    "drk"
+   ],
+   "skill_req": 300,
+   "sc": [
+    "compression",
+    "reverberation"
+   ],
+   "era": "later",
+   "category": "normal"
+  },
+  {
+   "id": 108,
+   "name": "Quietus",
+   "key": "quietus",
+   "skill": "scythe",
+   "jobs": [
+    "drk"
+   ],
+   "skill_req": null,
+   "sc": [
+    "darkness",
+    "distortion"
+   ],
+   "era": "later",
+   "category": "empyrean",
+   "weapon": "Redemption",
+   "aftermath": "Empyrean Aftermath: occasional double/triple damage, scales with TP (BG-Wiki). Weapon is Lv80+ Abyssea-era",
+   "note": "Abyssea-era (Lv80+ weapon, WS Lv85 per BG-Wiki). Not in a 75-cap ToAU game unless the Altonis mod adds it.",
+   "confidence": "high"
+  },
+  {
+   "id": 109,
+   "name": "Entropy",
+   "key": "entropy",
+   "skill": "scythe",
+   "jobs": [
+    "war",
+    "drk",
+    "bst"
+   ],
+   "skill_req": 357,
+   "sc": [
+    "gravitation",
+    "reverberation"
+   ],
+   "era": "later",
+   "category": "aeonic",
+   "weapon": "Anguta",
+   "aftermath": "Aeonic Aftermath: boosts skillchain/magic-burst damage and enables Radiance/Umbra (BG-Wiki). Lv99-era",
+   "note": "Lv99-era Aeonic WS (BG-Wiki). Aeonic gear also gives it a Level-3 property (see sc_aeonic).",
+   "confidence": "medium",
+   "sc_aeonic": [
+    "darkness",
+    "gravitation",
+    "reverberation"
+   ]
+  },
+  {
+   "id": 110,
+   "name": "Origin",
+   "key": "origin",
+   "skill": "scythe",
+   "jobs": [],
+   "skill_req": null,
+   "sc": [
+    "induration",
+    "reverberation",
+    "fusion"
+   ],
+   "era": "later",
+   "category": "later_other",
+   "note": "No plain skill requirement; BG-Wiki lists this as a later-era (Lv99) WS.",
+   "confidence": "medium"
+  },
+  {
+   "id": 112,
+   "name": "Double Thrust",
+   "key": "double_thrust",
+   "skill": "polearm",
+   "jobs": [
+    "war",
+    "pld",
+    "sam",
+    "drg"
+   ],
+   "skill_req": 5,
+   "sc": [
+    "transfixion"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 113,
+   "name": "Thunder Thrust",
+   "key": "thunder_thrust",
+   "skill": "polearm",
+   "jobs": [
+    "war",
+    "pld",
+    "sam",
+    "drg"
+   ],
+   "skill_req": 30,
+   "sc": [
+    "transfixion",
+    "impaction"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 114,
+   "name": "Raiden Thrust",
+   "key": "raiden_thrust",
+   "skill": "polearm",
+   "jobs": [
+    "war",
+    "pld",
+    "drg"
+   ],
+   "skill_req": 70,
+   "sc": [
+    "transfixion",
+    "impaction"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 115,
+   "name": "Leg Sweep",
+   "key": "leg_sweep",
+   "skill": "polearm",
+   "jobs": [
+    "war",
+    "pld",
+    "sam",
+    "drg"
+   ],
+   "skill_req": 100,
+   "sc": [
+    "impaction"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 116,
+   "name": "Penta Thrust",
+   "key": "penta_thrust",
+   "skill": "polearm",
+   "jobs": [
+    "war",
+    "pld",
+    "sam",
+    "drg"
+   ],
+   "skill_req": 150,
+   "sc": [
+    "compression"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 117,
+   "name": "Vorpal Thrust",
+   "key": "vorpal_thrust",
+   "skill": "polearm",
+   "jobs": [
+    "war",
+    "pld",
+    "sam",
+    "drg"
+   ],
+   "skill_req": 175,
+   "sc": [
+    "reverberation",
+    "transfixion"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 118,
+   "name": "Skewer",
+   "key": "skewer",
+   "skill": "polearm",
+   "jobs": [
+    "drg"
+   ],
+   "skill_req": 200,
+   "sc": [
+    "transfixion",
+    "impaction"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 119,
+   "name": "Wheeling Thrust",
+   "key": "wheeling_thrust",
+   "skill": "polearm",
+   "jobs": [
+    "drg"
+   ],
+   "skill_req": 225,
+   "sc": [
+    "fusion"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 120,
+   "name": "Impulse Drive",
+   "key": "impulse_drive",
+   "skill": "polearm",
+   "jobs": [
+    "war",
+    "sam",
+    "drg"
+   ],
+   "skill_req": 240,
+   "sc": [
+    "gravitation",
+    "induration"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 121,
+   "name": "Geirskogul",
+   "key": "geirskogul",
+   "skill": "polearm",
+   "jobs": [
+    "drg"
+   ],
+   "skill_req": null,
+   "sc": [
+    "light",
+    "distortion"
+   ],
+   "era": "75",
+   "category": "relic",
+   "weapon": "Gungnir",
+   "aftermath": "Relic Aftermath (Shock Spikes), 20/40/60 s at 1000/2000/3000 TP (BG-Wiki values for the 75-119 versions; exact 75-era numbers may differ)",
+   "note": "Relic WS. Unlocked by the relic weapon (stage 3+ only in Dynamis per BG-Wiki) - the weapon's final form.",
+   "confidence": "high"
+  },
+  {
+   "id": 122,
+   "name": "Drakesbane",
+   "key": "drakesbane",
+   "skill": "polearm",
+   "jobs": [
+    "drg"
+   ],
+   "skill_req": null,
+   "sc": [
+    "fusion",
+    "transfixion"
+   ],
+   "era": "75",
+   "category": "mythic",
+   "weapon": "Ryunohige",
+   "aftermath": "Mythic Aftermath L1/L2/L3 at 1000/2000/3000 TP: Accuracy / Attack / occasionally attacks twice (40%), 1 / 1.5 / 2 min on 75 versions (BG-Wiki)",
+   "confidence": "medium"
+  },
+  {
+   "id": 123,
+   "name": "Sonic Thrust",
+   "key": "sonic_thrust",
+   "skill": "polearm",
+   "jobs": [
+    "war",
+    "pld",
+    "drg"
+   ],
+   "skill_req": 300,
+   "sc": [
+    "transfixion",
+    "scission"
+   ],
+   "era": "later",
+   "category": "normal"
+  },
+  {
+   "id": 124,
+   "name": "Camlann's Torment",
+   "key": "camlanns_torment",
+   "skill": "polearm",
+   "jobs": [
+    "drg"
+   ],
+   "skill_req": null,
+   "sc": [
+    "light",
+    "fragmentation"
+   ],
+   "era": "later",
+   "category": "empyrean",
+   "weapon": "Rhongomiant",
+   "aftermath": "Empyrean Aftermath: occasional double/triple damage, scales with TP (BG-Wiki). Weapon is Lv80+ Abyssea-era",
+   "note": "Abyssea-era (Lv80+ weapon, WS Lv85 per BG-Wiki). Not in a 75-cap ToAU game unless the Altonis mod adds it.",
+   "confidence": "high"
+  },
+  {
+   "id": 125,
+   "name": "Stardiver",
+   "key": "stardiver",
+   "skill": "polearm",
+   "jobs": [
+    "war",
+    "sam",
+    "drg"
+   ],
+   "skill_req": 357,
+   "sc": [
+    "gravitation",
+    "transfixion"
+   ],
+   "era": "later",
+   "category": "aeonic",
+   "weapon": "Trishula",
+   "aftermath": "Aeonic Aftermath: boosts skillchain/magic-burst damage and enables Radiance/Umbra (BG-Wiki). Lv99-era",
+   "note": "Lv99-era Aeonic WS (BG-Wiki). Aeonic gear also gives it a Level-3 property (see sc_aeonic).",
+   "confidence": "medium",
+   "sc_aeonic": [
+    "darkness",
+    "gravitation",
+    "transfixion"
+   ]
+  },
+  {
+   "id": 126,
+   "name": "Diarmuid",
+   "key": "diarmuid",
+   "skill": "polearm",
+   "jobs": [],
+   "skill_req": null,
+   "sc": [
+    "transfixion",
+    "scission",
+    "gravitation"
+   ],
+   "era": "later",
+   "category": "later_other",
+   "note": "No plain skill requirement; BG-Wiki lists this as a later-era (Lv99) WS.",
+   "confidence": "medium"
+  },
+  {
+   "id": 128,
+   "name": "Blade: Rin",
+   "key": "blade_rin",
+   "skill": "katana",
+   "jobs": [
+    "nin"
+   ],
+   "skill_req": 5,
+   "sc": [
+    "transfixion"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 129,
+   "name": "Blade: Retsu",
+   "key": "blade_retsu",
+   "skill": "katana",
+   "jobs": [
+    "nin"
+   ],
+   "skill_req": 30,
+   "sc": [
+    "scission"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 130,
+   "name": "Blade: Teki",
+   "key": "blade_teki",
+   "skill": "katana",
+   "jobs": [
+    "nin"
+   ],
+   "skill_req": 70,
+   "sc": [
+    "reverberation"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 131,
+   "name": "Blade: To",
+   "key": "blade_to",
+   "skill": "katana",
+   "jobs": [
+    "nin"
+   ],
+   "skill_req": 100,
+   "sc": [
+    "induration",
+    "detonation"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 132,
+   "name": "Blade: Chi",
+   "key": "blade_chi",
+   "skill": "katana",
+   "jobs": [
+    "nin"
+   ],
+   "skill_req": 150,
+   "sc": [
+    "transfixion",
+    "impaction"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 133,
+   "name": "Blade: Ei",
+   "key": "blade_ei",
+   "skill": "katana",
+   "jobs": [
+    "nin"
+   ],
+   "skill_req": 175,
+   "sc": [
+    "compression"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 134,
+   "name": "Blade: Jin",
+   "key": "blade_jin",
+   "skill": "katana",
+   "jobs": [
+    "nin"
+   ],
+   "skill_req": 200,
+   "sc": [
+    "detonation",
+    "impaction"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 135,
+   "name": "Blade: Ten",
+   "key": "blade_ten",
+   "skill": "katana",
+   "jobs": [
+    "nin"
+   ],
+   "skill_req": 225,
+   "sc": [
+    "gravitation"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 136,
+   "name": "Blade: Ku",
+   "key": "blade_ku",
+   "skill": "katana",
+   "jobs": [
+    "nin"
+   ],
+   "skill_req": 250,
+   "sc": [
+    "gravitation",
+    "transfixion"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 137,
+   "name": "Blade: Metsu",
+   "key": "blade_metsu",
+   "skill": "katana",
+   "jobs": [
+    "nin"
+   ],
+   "skill_req": null,
+   "sc": [
+    "darkness",
+    "fragmentation"
+   ],
+   "era": "75",
+   "category": "relic",
+   "weapon": "Kikoku",
+   "aftermath": "Relic Aftermath (+10 Subtle Blow), 20/40/60 s at 1000/2000/3000 TP (BG-Wiki values for the 75-119 versions; exact 75-era numbers may differ)",
+   "note": "Relic WS. Unlocked by the relic weapon (stage 3+ only in Dynamis per BG-Wiki) - the weapon's final form.",
+   "confidence": "high"
+  },
+  {
+   "id": 138,
+   "name": "Blade: Kamu",
+   "key": "blade_kamu",
+   "skill": "katana",
+   "jobs": [
+    "nin"
+   ],
+   "skill_req": null,
+   "sc": [
+    "fragmentation",
+    "compression"
+   ],
+   "era": "75",
+   "category": "mythic",
+   "weapon": "Nagi",
+   "aftermath": "Mythic Aftermath L1/L2/L3 at 1000/2000/3000 TP: Accuracy / Attack / occasionally attacks twice (40%), 1 / 1.5 / 2 min on 75 versions (BG-Wiki)",
+   "confidence": "medium"
+  },
+  {
+   "id": 139,
+   "name": "Blade: Yu",
+   "key": "blade_yu",
+   "skill": "katana",
+   "jobs": [
+    "nin"
+   ],
+   "skill_req": 290,
+   "sc": [
+    "reverberation",
+    "scission"
+   ],
+   "era": "later",
+   "category": "normal"
+  },
+  {
+   "id": 140,
+   "name": "Blade: Hi",
+   "key": "blade_hi",
+   "skill": "katana",
+   "jobs": [
+    "nin"
+   ],
+   "skill_req": null,
+   "sc": [
+    "darkness",
+    "gravitation"
+   ],
+   "era": "later",
+   "category": "empyrean",
+   "weapon": "Kannagi",
+   "aftermath": "Empyrean Aftermath: occasional double/triple damage, scales with TP (BG-Wiki). Weapon is Lv80+ Abyssea-era",
+   "note": "Abyssea-era (Lv80+ weapon, WS Lv85 per BG-Wiki). Not in a 75-cap ToAU game unless the Altonis mod adds it.",
+   "confidence": "high"
+  },
+  {
+   "id": 141,
+   "name": "Blade: Shun",
+   "key": "blade_shun",
+   "skill": "katana",
+   "jobs": [
+    "nin"
+   ],
+   "skill_req": 357,
+   "sc": [
+    "fusion",
+    "impaction"
+   ],
+   "era": "later",
+   "category": "aeonic",
+   "weapon": "Heishi Shorinken",
+   "aftermath": "Aeonic Aftermath: boosts skillchain/magic-burst damage and enables Radiance/Umbra (BG-Wiki). Lv99-era",
+   "note": "Lv99-era Aeonic WS (BG-Wiki). Aeonic gear also gives it a Level-3 property (see sc_aeonic).",
+   "confidence": "medium",
+   "sc_aeonic": [
+    "light",
+    "fusion",
+    "impaction"
+   ]
+  },
+  {
+   "id": 142,
+   "name": "Zesho Meppo",
+   "key": "zesho_meppo",
+   "skill": "katana",
+   "jobs": [],
+   "skill_req": null,
+   "sc": [
+    "induration",
+    "reverberation",
+    "fusion"
+   ],
+   "era": "later",
+   "category": "later_other",
+   "note": "No plain skill requirement; BG-Wiki lists this as a later-era (Lv99) WS.",
+   "confidence": "medium"
+  },
+  {
+   "id": 144,
+   "name": "Tachi: Enpi",
+   "key": "tachi_enpi",
+   "skill": "great_katana",
+   "jobs": [
+    "sam",
+    "nin"
+   ],
+   "skill_req": 5,
+   "sc": [
+    "transfixion",
+    "scission"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 145,
+   "name": "Tachi: Hobaku",
+   "key": "tachi_hobaku",
+   "skill": "great_katana",
+   "jobs": [
+    "sam",
+    "nin"
+   ],
+   "skill_req": 30,
+   "sc": [
+    "induration"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 146,
+   "name": "Tachi: Goten",
+   "key": "tachi_goten",
+   "skill": "great_katana",
+   "jobs": [
+    "sam",
+    "nin"
+   ],
+   "skill_req": 70,
+   "sc": [
+    "transfixion",
+    "impaction"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 147,
+   "name": "Tachi: Kagero",
+   "key": "tachi_kagero",
+   "skill": "great_katana",
+   "jobs": [
+    "sam",
+    "nin"
+   ],
+   "skill_req": 100,
+   "sc": [
+    "liquefaction"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 148,
+   "name": "Tachi: Jinpu",
+   "key": "tachi_jinpu",
+   "skill": "great_katana",
+   "jobs": [
+    "sam",
+    "nin"
+   ],
+   "skill_req": 150,
+   "sc": [
+    "scission",
+    "detonation"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 149,
+   "name": "Tachi: Koki",
+   "key": "tachi_koki",
+   "skill": "great_katana",
+   "jobs": [
+    "sam",
+    "nin"
+   ],
+   "skill_req": 175,
+   "sc": [
+    "reverberation",
+    "impaction"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 150,
+   "name": "Tachi: Yukikaze",
+   "key": "tachi_yukikaze",
+   "skill": "great_katana",
+   "jobs": [
+    "sam"
+   ],
+   "skill_req": 200,
+   "sc": [
+    "induration",
+    "detonation"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 151,
+   "name": "Tachi: Gekko",
+   "key": "tachi_gekko",
+   "skill": "great_katana",
+   "jobs": [
+    "sam"
+   ],
+   "skill_req": 225,
+   "sc": [
+    "distortion",
+    "reverberation"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 152,
+   "name": "Tachi: Kasha",
+   "key": "tachi_kasha",
+   "skill": "great_katana",
+   "jobs": [
+    "sam"
+   ],
+   "skill_req": 250,
+   "sc": [
+    "fusion",
+    "compression"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 153,
+   "name": "Tachi: Kaiten",
+   "key": "tachi_kaiten",
+   "skill": "great_katana",
+   "jobs": [
+    "sam"
+   ],
+   "skill_req": null,
+   "sc": [
+    "light",
+    "fragmentation"
+   ],
+   "era": "75",
+   "category": "relic",
+   "weapon": "Amanomurakumo",
+   "aftermath": "Relic Aftermath (+10 Store TP), 20/40/60 s at 1000/2000/3000 TP (BG-Wiki values for the 75-119 versions; exact 75-era numbers may differ)",
+   "note": "Relic WS. Unlocked by the relic weapon (stage 3+ only in Dynamis per BG-Wiki) - the weapon's final form.",
+   "confidence": "high"
+  },
+  {
+   "id": 154,
+   "name": "Tachi: Rana",
+   "key": "tachi_rana",
+   "skill": "great_katana",
+   "jobs": [
+    "sam"
+   ],
+   "skill_req": null,
+   "sc": [
+    "gravitation",
+    "induration"
+   ],
+   "era": "75",
+   "category": "mythic",
+   "weapon": "Kogarasumaru",
+   "aftermath": "Mythic Aftermath L1/L2/L3 at 1000/2000/3000 TP: Accuracy / Attack / occasionally attacks twice (40%), 1 / 1.5 / 2 min on 75 versions (BG-Wiki)",
+   "confidence": "medium"
+  },
+  {
+   "id": 155,
+   "name": "Tachi: Ageha",
+   "key": "tachi_ageha",
+   "skill": "great_katana",
+   "jobs": [
+    "sam",
+    "nin"
+   ],
+   "skill_req": 300,
+   "sc": [
+    "compression",
+    "scission"
+   ],
+   "era": "later",
+   "category": "normal"
+  },
+  {
+   "id": 156,
+   "name": "Tachi: Fudo",
+   "key": "tachi_fudo",
+   "skill": "great_katana",
+   "jobs": [
+    "sam"
+   ],
+   "skill_req": null,
+   "sc": [
+    "light",
+    "distortion"
+   ],
+   "era": "later",
+   "category": "empyrean",
+   "weapon": "Masamune",
+   "aftermath": "Empyrean Aftermath: occasional double/triple damage, scales with TP (BG-Wiki). Weapon is Lv80+ Abyssea-era",
+   "note": "Abyssea-era (Lv80+ weapon, WS Lv85 per BG-Wiki). Not in a 75-cap ToAU game unless the Altonis mod adds it.",
+   "confidence": "high"
+  },
+  {
+   "id": 157,
+   "name": "Tachi: Shoha",
+   "key": "tachi_shoha",
+   "skill": "great_katana",
+   "jobs": [
+    "sam"
+   ],
+   "skill_req": 357,
+   "sc": [
+    "fragmentation",
+    "compression"
+   ],
+   "era": "later",
+   "category": "aeonic",
+   "weapon": "Dojikiri Yasutsuna",
+   "aftermath": "Aeonic Aftermath: boosts skillchain/magic-burst damage and enables Radiance/Umbra (BG-Wiki). Lv99-era",
+   "note": "Lv99-era Aeonic WS (BG-Wiki). Aeonic gear also gives it a Level-3 property (see sc_aeonic).",
+   "confidence": "medium",
+   "sc_aeonic": [
+    "light",
+    "fragmentation",
+    "compression"
+   ]
+  },
+  {
+   "id": 158,
+   "name": "Tachi: Suikawari",
+   "key": "tachi_suikawari",
+   "skill": "great_katana",
+   "jobs": [],
+   "skill_req": null,
+   "sc": [
+    "fusion"
+   ],
+   "era": "later",
+   "category": "joke",
+   "note": "Joke-weapon variant WS (BG-Wiki lists it for all jobs via the joke weapon).",
+   "confidence": "medium"
+  },
+  {
+   "id": 159,
+   "name": "Tachi: Mumei",
+   "key": "tachi_mumei",
+   "skill": "great_katana",
+   "jobs": [],
+   "skill_req": null,
+   "sc": [
+    "detonation",
+    "compression",
+    "distortion"
+   ],
+   "era": "later",
+   "category": "later_other",
+   "note": "No plain skill requirement; BG-Wiki lists this as a later-era (Lv99) WS.",
+   "confidence": "medium"
+  },
+  {
+   "id": 160,
+   "name": "Shining Strike",
+   "key": "shining_strike",
+   "skill": "club",
+   "jobs": [
+    "war",
+    "mnk",
+    "whm",
+    "blm",
+    "rdm",
+    "thf",
+    "pld",
+    "drk",
+    "bst",
+    "brd",
+    "rng",
+    "sam",
+    "nin",
+    "drg",
+    "smn",
+    "blu",
+    "pup",
+    "sch",
+    "geo",
+    "run"
+   ],
+   "skill_req": 5,
+   "sc": [
+    "impaction"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 161,
+   "name": "Seraph Strike",
+   "key": "seraph_strike",
+   "skill": "club",
+   "jobs": [
+    "war",
+    "whm",
+    "pld",
+    "drk",
+    "sam",
+    "blu",
+    "geo"
+   ],
+   "skill_req": 40,
+   "sc": [
+    "impaction"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 162,
+   "name": "Brainshaker",
+   "key": "brainshaker",
+   "skill": "club",
+   "jobs": [
+    "war",
+    "mnk",
+    "whm",
+    "blm",
+    "rdm",
+    "thf",
+    "pld",
+    "drk",
+    "bst",
+    "brd",
+    "rng",
+    "sam",
+    "nin",
+    "drg",
+    "smn",
+    "blu",
+    "pup",
+    "sch",
+    "geo",
+    "run"
+   ],
+   "skill_req": 70,
+   "sc": [
+    "reverberation"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 163,
+   "name": "Starlight",
+   "key": "starlight",
+   "skill": "club",
+   "jobs": [
+    "war",
+    "mnk",
+    "whm",
+    "blm",
+    "rdm",
+    "thf",
+    "pld",
+    "drk",
+    "bst",
+    "brd",
+    "rng",
+    "sam",
+    "nin",
+    "drg",
+    "smn",
+    "blu",
+    "pup",
+    "sch",
+    "geo",
+    "run"
+   ],
+   "skill_req": 100,
+   "sc": [],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 164,
+   "name": "Moonlight",
+   "key": "moonlight",
+   "skill": "club",
+   "jobs": [
+    "war",
+    "whm",
+    "pld",
+    "drk",
+    "sam",
+    "blu",
+    "geo"
+   ],
+   "skill_req": 125,
+   "sc": [],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 165,
+   "name": "Skullbreaker",
+   "key": "skullbreaker",
+   "skill": "club",
+   "jobs": [
+    "war",
+    "mnk",
+    "whm",
+    "blm",
+    "rdm",
+    "thf",
+    "pld",
+    "drk",
+    "bst",
+    "brd",
+    "rng",
+    "sam",
+    "nin",
+    "drg",
+    "smn",
+    "blu",
+    "pup",
+    "sch",
+    "geo",
+    "run"
+   ],
+   "skill_req": 150,
+   "sc": [
+    "induration",
+    "reverberation"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 166,
+   "name": "True Strike",
+   "key": "true_strike",
+   "skill": "club",
+   "jobs": [
+    "war",
+    "mnk",
+    "whm",
+    "blm",
+    "rdm",
+    "thf",
+    "pld",
+    "drk",
+    "bst",
+    "brd",
+    "rng",
+    "sam",
+    "nin",
+    "drg",
+    "smn",
+    "blu",
+    "pup",
+    "sch",
+    "geo",
+    "run"
+   ],
+   "skill_req": 175,
+   "sc": [
+    "detonation",
+    "impaction"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 167,
+   "name": "Judgment",
+   "key": "judgment",
+   "skill": "club",
+   "jobs": [
+    "war",
+    "whm",
+    "pld",
+    "drk",
+    "sam",
+    "blu",
+    "geo"
+   ],
+   "skill_req": 200,
+   "sc": [
+    "impaction"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 168,
+   "name": "Hexa Strike",
+   "key": "hexa_strike",
+   "skill": "club",
+   "jobs": [
+    "whm",
+    "geo"
+   ],
+   "skill_req": 220,
+   "sc": [
+    "fusion"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 169,
+   "name": "Black Halo",
+   "key": "black_halo",
+   "skill": "club",
+   "jobs": [
+    "war",
+    "mnk",
+    "whm",
+    "blm",
+    "pld",
+    "smn",
+    "blu",
+    "sch",
+    "geo",
+    "run"
+   ],
+   "skill_req": 230,
+   "sc": [
+    "fragmentation",
+    "compression"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 170,
+   "name": "Randgrith",
+   "key": "randgrith",
+   "skill": "club",
+   "jobs": [
+    "whm"
+   ],
+   "skill_req": null,
+   "sc": [
+    "light",
+    "fragmentation"
+   ],
+   "era": "75",
+   "category": "relic",
+   "weapon": "Mjollnir",
+   "aftermath": "Relic Aftermath (+20 Accuracy), 20/40/60 s at 1000/2000/3000 TP (BG-Wiki values for the 75-119 versions; exact 75-era numbers may differ)",
+   "note": "Relic WS. Unlocked by the relic weapon (stage 3+ only in Dynamis per BG-Wiki) - the weapon's final form.",
+   "confidence": "high"
+  },
+  {
+   "id": 171,
+   "name": "Mystic Boon",
+   "key": "mystic_boon",
+   "skill": "club",
+   "jobs": [
+    "whm"
+   ],
+   "skill_req": null,
+   "sc": [],
+   "era": "75",
+   "category": "mythic",
+   "weapon": "Yagrush",
+   "aftermath": "Mythic Aftermath L1/L2/L3 at 1000/2000/3000 TP: Accuracy / Attack / occasionally attacks twice (40%), 1 / 1.5 / 2 min on 75 versions (BG-Wiki)",
+   "note": "no skillchain property (it is a heal/boost)",
+   "confidence": "medium"
+  },
+  {
+   "id": 172,
+   "name": "Flash Nova",
+   "key": "flash_nova",
+   "skill": "club",
+   "jobs": [
+    "war",
+    "whm",
+    "pld",
+    "drk",
+    "sam",
+    "blu",
+    "geo"
+   ],
+   "skill_req": 290,
+   "sc": [
+    "induration",
+    "reverberation"
+   ],
+   "era": "later",
+   "category": "normal"
+  },
+  {
+   "id": 173,
+   "name": "Dagan",
+   "key": "dagan",
+   "skill": "club",
+   "jobs": [
+    "whm"
+   ],
+   "skill_req": null,
+   "sc": [],
+   "era": "later",
+   "category": "empyrean",
+   "weapon": "Gambanteinn",
+   "aftermath": "Empyrean Aftermath: occasional double/triple damage, scales with TP (BG-Wiki). Weapon is Lv80+ Abyssea-era",
+   "note": "Abyssea-era (Lv80+ weapon, WS Lv85 per BG-Wiki). Not in a 75-cap ToAU game unless the Altonis mod adds it.",
+   "confidence": "high"
+  },
+  {
+   "id": 174,
+   "name": "Realmrazer",
+   "key": "realmrazer",
+   "skill": "club",
+   "jobs": [
+    "war",
+    "mnk",
+    "whm",
+    "blm",
+    "pld",
+    "smn",
+    "blu",
+    "sch",
+    "geo",
+    "run"
+   ],
+   "skill_req": 357,
+   "sc": [
+    "fusion",
+    "impaction"
+   ],
+   "era": "later",
+   "category": "aeonic",
+   "weapon": "Tishtrya",
+   "aftermath": "Aeonic Aftermath: boosts skillchain/magic-burst damage and enables Radiance/Umbra (BG-Wiki). Lv99-era",
+   "note": "Lv99-era Aeonic WS (BG-Wiki). Aeonic gear also gives it a Level-3 property (see sc_aeonic).",
+   "confidence": "medium",
+   "sc_aeonic": [
+    "light",
+    "fusion",
+    "impaction"
+   ]
+  },
+  {
+   "id": 175,
+   "name": "Exudation",
+   "key": "exudation",
+   "skill": "club",
+   "jobs": [
+    "geo"
+   ],
+   "skill_req": null,
+   "sc": [
+    "darkness",
+    "fragmentation"
+   ],
+   "era": "later",
+   "category": "ergon",
+   "weapon": "Idris (Ergon)",
+   "aftermath": "Same Mythic-style Aftermath levels (BG-Wiki); Lv99-era weapon",
+   "note": "Ergon weapon, GEO is an Adoulin job; Lv99-era",
+   "confidence": "high"
+  },
+  {
+   "id": 176,
+   "name": "Heavy Swing",
+   "key": "heavy_swing",
+   "skill": "staff",
+   "jobs": [
+    "war",
+    "mnk",
+    "whm",
+    "blm",
+    "pld",
+    "brd",
+    "drg",
+    "smn",
+    "sch",
+    "geo"
+   ],
+   "skill_req": 5,
+   "sc": [
+    "impaction"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 177,
+   "name": "Rock Crusher",
+   "key": "rock_crusher",
+   "skill": "staff",
+   "jobs": [
+    "war",
+    "mnk",
+    "whm",
+    "blm",
+    "pld",
+    "brd",
+    "drg",
+    "smn",
+    "sch",
+    "geo"
+   ],
+   "skill_req": 40,
+   "sc": [
+    "impaction"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 178,
+   "name": "Earth Crusher",
+   "key": "earth_crusher",
+   "skill": "staff",
+   "jobs": [
+    "war",
+    "mnk",
+    "whm",
+    "pld",
+    "geo"
+   ],
+   "skill_req": 70,
+   "sc": [
+    "detonation",
+    "impaction"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 179,
+   "name": "Starburst",
+   "key": "starburst",
+   "skill": "staff",
+   "jobs": [
+    "war",
+    "mnk",
+    "whm",
+    "blm",
+    "pld",
+    "brd",
+    "drg",
+    "smn",
+    "sch",
+    "geo"
+   ],
+   "skill_req": 100,
+   "sc": [
+    "compression",
+    "reverberation"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 180,
+   "name": "Sunburst",
+   "key": "sunburst",
+   "skill": "staff",
+   "jobs": [
+    "war",
+    "mnk",
+    "whm",
+    "pld",
+    "geo"
+   ],
+   "skill_req": 150,
+   "sc": [
+    "compression",
+    "reverberation"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 181,
+   "name": "Shell Crusher",
+   "key": "shell_crusher",
+   "skill": "staff",
+   "jobs": [
+    "war",
+    "mnk",
+    "whm",
+    "blm",
+    "pld",
+    "brd",
+    "drg",
+    "smn",
+    "sch",
+    "geo"
+   ],
+   "skill_req": 175,
+   "sc": [
+    "detonation"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 182,
+   "name": "Full Swing",
+   "key": "full_swing",
+   "skill": "staff",
+   "jobs": [
+    "war",
+    "mnk",
+    "whm",
+    "blm",
+    "pld",
+    "brd",
+    "drg",
+    "smn",
+    "sch",
+    "geo"
+   ],
+   "skill_req": 200,
+   "sc": [
+    "liquefaction",
+    "impaction"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 183,
+   "name": "Spirit Taker",
+   "key": "spirit_taker",
+   "skill": "staff",
+   "jobs": [
+    "war",
+    "mnk",
+    "whm",
+    "blm",
+    "pld",
+    "brd",
+    "drg",
+    "smn",
+    "sch",
+    "geo"
+   ],
+   "skill_req": 215,
+   "sc": [],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 184,
+   "name": "Retribution",
+   "key": "retribution",
+   "skill": "staff",
+   "jobs": [
+    "war",
+    "mnk",
+    "whm",
+    "blm",
+    "pld",
+    "brd",
+    "drg",
+    "smn",
+    "sch",
+    "geo"
+   ],
+   "skill_req": 230,
+   "sc": [
+    "gravitation",
+    "reverberation"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 185,
+   "name": "Gate of Tartarus",
+   "key": "gate_of_tartarus",
+   "skill": "staff",
+   "jobs": [
+    "blm",
+    "smn"
+   ],
+   "skill_req": null,
+   "sc": [
+    "darkness",
+    "distortion"
+   ],
+   "era": "75",
+   "category": "relic",
+   "weapon": "Claustrum",
+   "aftermath": "Relic Aftermath (+8 MP/tick Refresh), 20/40/60 s at 1000/2000/3000 TP (BG-Wiki values for the 75-119 versions; exact 75-era numbers may differ)",
+   "note": "Relic WS. Unlocked by the relic weapon (stage 3+ only in Dynamis per BG-Wiki) - the weapon's final form.",
+   "confidence": "high"
+  },
+  {
+   "id": 186,
+   "name": "Vidohunir",
+   "key": "vidohunir",
+   "skill": "staff",
+   "jobs": [
+    "blm"
+   ],
+   "skill_req": null,
+   "sc": [
+    "fragmentation",
+    "distortion"
+   ],
+   "era": "75",
+   "category": "mythic",
+   "weapon": "Laevateinn",
+   "aftermath": "Mythic Aftermath L1/L2/L3 at 1000/2000/3000 TP: Accuracy / Attack / occasionally attacks twice (40%), 1 / 1.5 / 2 min on 75 versions (BG-Wiki)",
+   "confidence": "medium"
+  },
+  {
+   "id": 187,
+   "name": "Garland of Bliss",
+   "key": "garland_of_bliss",
+   "skill": "staff",
+   "jobs": [
+    "smn"
+   ],
+   "skill_req": null,
+   "sc": [
+    "fusion",
+    "reverberation"
+   ],
+   "era": "75",
+   "category": "mythic",
+   "weapon": "Nirvana",
+   "aftermath": "Mythic Aftermath L1/L2/L3 at 1000/2000/3000 TP: Accuracy / Attack / occasionally attacks twice (40%), 1 / 1.5 / 2 min on 75 versions (BG-Wiki)",
+   "confidence": "medium"
+  },
+  {
+   "id": 188,
+   "name": "Omniscience",
+   "key": "omniscience",
+   "skill": "staff",
+   "jobs": [
+    "sch"
+   ],
+   "skill_req": null,
+   "sc": [
+    "gravitation",
+    "transfixion"
+   ],
+   "era": "75",
+   "category": "mythic",
+   "weapon": "Tupsimati",
+   "aftermath": "Mythic Aftermath L1/L2/L3 at 1000/2000/3000 TP: Accuracy / Attack / occasionally attacks twice (40%), 1 / 1.5 / 2 min on 75 versions (BG-Wiki)",
+   "note": "SCH is a Wings-of-the-Goddess job: only relevant if your server/mod has SCH",
+   "confidence": "medium"
+  },
+  {
+   "id": 189,
+   "name": "Cataclysm",
+   "key": "cataclysm",
+   "skill": "staff",
+   "jobs": [
+    "war",
+    "mnk",
+    "whm",
+    "pld",
+    "geo"
+   ],
+   "skill_req": 290,
+   "sc": [
+    "compression",
+    "reverberation"
+   ],
+   "era": "later",
+   "category": "normal"
+  },
+  {
+   "id": 190,
+   "name": "Myrkr",
+   "key": "myrkr",
+   "skill": "staff",
+   "jobs": [
+    "blm",
+    "smn",
+    "sch"
+   ],
+   "skill_req": null,
+   "sc": [],
+   "era": "later",
+   "category": "empyrean",
+   "weapon": "Hvergelmir",
+   "aftermath": "Empyrean Aftermath: occasional double/triple damage, scales with TP (BG-Wiki). Weapon is Lv80+ Abyssea-era",
+   "note": "Abyssea-era (Lv80+ weapon, WS Lv85 per BG-Wiki). Not in a 75-cap ToAU game unless the Altonis mod adds it.",
+   "confidence": "high"
+  },
+  {
+   "id": 191,
+   "name": "Shattersoul",
+   "key": "shattersoul",
+   "skill": "staff",
+   "jobs": [
+    "war",
+    "mnk",
+    "whm",
+    "blm",
+    "pld",
+    "brd",
+    "drg",
+    "smn",
+    "sch",
+    "geo"
+   ],
+   "skill_req": 357,
+   "sc": [
+    "gravitation",
+    "induration"
+   ],
+   "era": "later",
+   "category": "aeonic",
+   "weapon": "Khatvanga",
+   "aftermath": "Aeonic Aftermath: boosts skillchain/magic-burst damage and enables Radiance/Umbra (BG-Wiki). Lv99-era",
+   "note": "Lv99-era Aeonic WS (BG-Wiki). Aeonic gear also gives it a Level-3 property (see sc_aeonic).",
+   "confidence": "medium",
+   "sc_aeonic": [
+    "darkness",
+    "gravitation",
+    "induration"
+   ]
+  },
+  {
+   "id": 192,
+   "name": "Flaming Arrow",
+   "key": "flaming_arrow",
+   "skill": "archery",
+   "jobs": [
+    "rng"
+   ],
+   "skill_req": 5,
+   "sc": [
+    "liquefaction",
+    "transfixion"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 193,
+   "name": "Piercing Arrow",
+   "key": "piercing_arrow",
+   "skill": "archery",
+   "jobs": [
+    "rng"
+   ],
+   "skill_req": 40,
+   "sc": [
+    "reverberation",
+    "transfixion"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 194,
+   "name": "Dulling Arrow",
+   "key": "dulling_arrow",
+   "skill": "archery",
+   "jobs": [
+    "rng"
+   ],
+   "skill_req": 80,
+   "sc": [
+    "liquefaction",
+    "transfixion"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 196,
+   "name": "Sidewinder",
+   "key": "sidewinder",
+   "skill": "archery",
+   "jobs": [
+    "rng"
+   ],
+   "skill_req": 175,
+   "sc": [
+    "reverberation",
+    "transfixion",
+    "detonation"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 197,
+   "name": "Blast Arrow",
+   "key": "blast_arrow",
+   "skill": "archery",
+   "jobs": [
+    "rng"
+   ],
+   "skill_req": 200,
+   "sc": [
+    "induration",
+    "transfixion"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 198,
+   "name": "Arching Arrow",
+   "key": "arching_arrow",
+   "skill": "archery",
+   "jobs": [
+    "rng"
+   ],
+   "skill_req": 225,
+   "sc": [
+    "fusion"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 199,
+   "name": "Empyreal Arrow",
+   "key": "empyreal_arrow",
+   "skill": "archery",
+   "jobs": [
+    "rng"
+   ],
+   "skill_req": 250,
+   "sc": [
+    "fusion",
+    "transfixion"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 200,
+   "name": "Namas Arrow",
+   "key": "namas_arrow",
+   "skill": "archery",
+   "jobs": [
+    "rng",
+    "sam"
+   ],
+   "skill_req": null,
+   "sc": [
+    "light",
+    "distortion"
+   ],
+   "era": "75",
+   "category": "relic",
+   "weapon": "Yoichinoyumi",
+   "aftermath": "Relic Aftermath (+30 Ranged Accuracy), 20/40/60 s at 1000/2000/3000 TP (BG-Wiki values for the 75-119 versions; exact 75-era numbers may differ)",
+   "note": "Relic WS. Unlocked by the relic weapon (stage 3+ only in Dynamis per BG-Wiki) - the weapon's final form.",
+   "confidence": "high"
+  },
+  {
+   "id": 201,
+   "name": "Refulgent Arrow",
+   "key": "refulgent_arrow",
+   "skill": "archery",
+   "jobs": [
+    "rng"
+   ],
+   "skill_req": 290,
+   "sc": [
+    "reverberation",
+    "transfixion"
+   ],
+   "era": "later",
+   "category": "normal"
+  },
+  {
+   "id": 202,
+   "name": "Jishnu's Radiance",
+   "key": "jishnus_radiance",
+   "skill": "archery",
+   "jobs": [
+    "rng"
+   ],
+   "skill_req": null,
+   "sc": [
+    "light",
+    "fusion"
+   ],
+   "era": "later",
+   "category": "empyrean",
+   "weapon": "Gandiva",
+   "aftermath": "Empyrean Aftermath: occasional double/triple damage, scales with TP (BG-Wiki). Weapon is Lv80+ Abyssea-era",
+   "note": "Abyssea-era (Lv80+ weapon, WS Lv85 per BG-Wiki). Not in a 75-cap ToAU game unless the Altonis mod adds it.",
+   "confidence": "high"
+  },
+  {
+   "id": 203,
+   "name": "Apex Arrow",
+   "key": "apex_arrow",
+   "skill": "archery",
+   "jobs": [
+    "rng",
+    "sam"
+   ],
+   "skill_req": 357,
+   "sc": [
+    "fragmentation",
+    "transfixion"
+   ],
+   "era": "later",
+   "category": "aeonic",
+   "weapon": "Fail-Not",
+   "aftermath": "Aeonic Aftermath: boosts skillchain/magic-burst damage and enables Radiance/Umbra (BG-Wiki). Lv99-era",
+   "note": "Lv99-era Aeonic WS (BG-Wiki). Aeonic gear also gives it a Level-3 property (see sc_aeonic).",
+   "confidence": "medium",
+   "sc_aeonic": [
+    "light",
+    "fragmentation",
+    "transfixion"
+   ]
+  },
+  {
+   "id": 204,
+   "name": "Sarv",
+   "key": "sarv",
+   "skill": "archery",
+   "jobs": [],
+   "skill_req": null,
+   "sc": [
+    "transfixion",
+    "scission",
+    "gravitation"
+   ],
+   "era": "later",
+   "category": "later_other",
+   "note": "No plain skill requirement; BG-Wiki lists this as a later-era (Lv99) WS.",
+   "confidence": "medium"
+  },
+  {
+   "id": 208,
+   "name": "Hot Shot",
+   "key": "hot_shot",
+   "skill": "marksmanship",
+   "jobs": [
+    "rng",
+    "cor"
+   ],
+   "skill_req": 5,
+   "sc": [
+    "liquefaction",
+    "transfixion"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 209,
+   "name": "Split Shot",
+   "key": "split_shot",
+   "skill": "marksmanship",
+   "jobs": [
+    "rng",
+    "cor"
+   ],
+   "skill_req": 40,
+   "sc": [
+    "reverberation",
+    "transfixion"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 210,
+   "name": "Sniper Shot",
+   "key": "sniper_shot",
+   "skill": "marksmanship",
+   "jobs": [
+    "rng",
+    "cor"
+   ],
+   "skill_req": 80,
+   "sc": [
+    "liquefaction",
+    "transfixion"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 212,
+   "name": "Slug Shot",
+   "key": "slug_shot",
+   "skill": "marksmanship",
+   "jobs": [
+    "rng",
+    "cor"
+   ],
+   "skill_req": 175,
+   "sc": [
+    "reverberation",
+    "transfixion",
+    "detonation"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 213,
+   "name": "Blast Shot",
+   "key": "blast_shot",
+   "skill": "marksmanship",
+   "jobs": [
+    "rng"
+   ],
+   "skill_req": 200,
+   "sc": [
+    "induration",
+    "transfixion"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 214,
+   "name": "Heavy Shot",
+   "key": "heavy_shot",
+   "skill": "marksmanship",
+   "jobs": [
+    "rng"
+   ],
+   "skill_req": 225,
+   "sc": [
+    "fusion"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 215,
+   "name": "Detonator",
+   "key": "detonator",
+   "skill": "marksmanship",
+   "jobs": [
+    "rng",
+    "cor"
+   ],
+   "skill_req": 250,
+   "sc": [
+    "fusion",
+    "transfixion"
+   ],
+   "era": "75",
+   "category": "normal"
+  },
+  {
+   "id": 216,
+   "name": "Coronach",
+   "key": "coronach",
+   "skill": "marksmanship",
+   "jobs": [
+    "rng"
+   ],
+   "skill_req": null,
+   "sc": [
+    "darkness",
+    "fragmentation"
+   ],
+   "era": "75",
+   "category": "relic",
+   "weapon": "Annihilator",
+   "aftermath": "Relic Aftermath (-20 Enmity), 20/40/60 s at 1000/2000/3000 TP (BG-Wiki values for the 75-119 versions; exact 75-era numbers may differ)",
+   "note": "Relic WS. Unlocked by the relic weapon (stage 3+ only in Dynamis per BG-Wiki) - the weapon's final form.",
+   "confidence": "high"
+  },
+  {
+   "id": 217,
+   "name": "Trueflight",
+   "key": "trueflight",
+   "skill": "marksmanship",
+   "jobs": [
+    "rng"
+   ],
+   "skill_req": null,
+   "sc": [
+    "fragmentation",
+    "scission"
+   ],
+   "era": "75",
+   "category": "mythic",
+   "weapon": "Gastraphetes",
+   "aftermath": "Mythic Aftermath L1/L2/L3 at 1000/2000/3000 TP: Accuracy / Attack / occasionally attacks twice (40%), 1 / 1.5 / 2 min on 75 versions (BG-Wiki)",
+   "confidence": "medium"
+  },
+  {
+   "id": 218,
+   "name": "Leaden Salute",
+   "key": "leaden_salute",
+   "skill": "marksmanship",
+   "jobs": [
+    "cor"
+   ],
+   "skill_req": null,
+   "sc": [
+    "gravitation",
+    "transfixion"
+   ],
+   "era": "75",
+   "category": "mythic",
+   "weapon": "Death Penalty",
+   "aftermath": "Mythic Aftermath L1/L2/L3 at 1000/2000/3000 TP: Accuracy / Attack / occasionally attacks twice (40%), 1 / 1.5 / 2 min on 75 versions (BG-Wiki)",
+   "confidence": "medium"
+  },
+  {
+   "id": 219,
+   "name": "Numbing Shot",
+   "key": "numbing_shot",
+   "skill": "marksmanship",
+   "jobs": [
+    "rng",
+    "cor"
+   ],
+   "skill_req": 290,
+   "sc": [
+    "induration",
+    "detonation",
+    "impaction"
+   ],
+   "era": "later",
+   "category": "normal"
+  },
+  {
+   "id": 220,
+   "name": "Wildfire",
+   "key": "wildfire",
+   "skill": "marksmanship",
+   "jobs": [
+    "rng",
+    "cor"
+   ],
+   "skill_req": null,
+   "sc": [
+    "darkness",
+    "gravitation"
+   ],
+   "era": "later",
+   "category": "empyrean",
+   "weapon": "Armageddon",
+   "aftermath": "Empyrean Aftermath: occasional double/triple damage, scales with TP (BG-Wiki). Weapon is Lv80+ Abyssea-era",
+   "note": "Abyssea-era (Lv80+ weapon, WS Lv85 per BG-Wiki). Not in a 75-cap ToAU game unless the Altonis mod adds it.",
+   "confidence": "high"
+  },
+  {
+   "id": 221,
+   "name": "Last Stand",
+   "key": "last_stand",
+   "skill": "marksmanship",
+   "jobs": [
+    "thf",
+    "rng",
+    "cor"
+   ],
+   "skill_req": 357,
+   "sc": [
+    "fusion",
+    "reverberation"
+   ],
+   "era": "later",
+   "category": "aeonic",
+   "weapon": "Fomalhaut",
+   "aftermath": "Aeonic Aftermath: boosts skillchain/magic-burst damage and enables Radiance/Umbra (BG-Wiki). Lv99-era",
+   "note": "Lv99-era Aeonic WS (BG-Wiki). Aeonic gear also gives it a Level-3 property (see sc_aeonic).",
+   "confidence": "medium",
+   "sc_aeonic": [
+    "light",
+    "fusion",
+    "reverberation"
+   ]
+  },
+  {
+   "id": 222,
+   "name": "Terminus",
+   "key": "terminus",
+   "skill": "marksmanship",
+   "jobs": [],
+   "skill_req": null,
+   "sc": [
+    "induration",
+    "reverberation",
+    "fusion"
+   ],
+   "era": "later",
+   "category": "later_other",
+   "note": "No plain skill requirement; BG-Wiki lists this as a later-era (Lv99) WS.",
+   "confidence": "medium"
+  },
+  {
+   "id": 224,
+   "name": "Exenterator",
+   "key": "exenterator",
+   "skill": "dagger",
+   "jobs": [
+    "war",
+    "rdm",
+    "thf",
+    "bst",
+    "brd",
+    "rng",
+    "nin",
+    "cor",
+    "dnc"
+   ],
+   "skill_req": 357,
+   "sc": [
+    "fragmentation",
+    "scission"
+   ],
+   "era": "later",
+   "category": "aeonic",
+   "weapon": "Aeneas",
+   "aftermath": "Aeonic Aftermath: boosts skillchain/magic-burst damage and enables Radiance/Umbra (BG-Wiki). Lv99-era",
+   "note": "Lv99-era Aeonic WS (BG-Wiki). Aeonic gear also gives it a Level-3 property (see sc_aeonic).",
+   "confidence": "medium",
+   "sc_aeonic": [
+    "light",
+    "fragmentation",
+    "scission"
+   ]
+  },
+  {
+   "id": 225,
+   "name": "Chant du Cygne",
+   "key": "chant_du_cygne",
+   "skill": "sword",
+   "jobs": [
+    "rdm",
+    "pld",
+    "blu"
+   ],
+   "skill_req": null,
+   "sc": [
+    "light",
+    "distortion"
+   ],
+   "era": "later",
+   "category": "empyrean",
+   "weapon": "Almace",
+   "aftermath": "Empyrean Aftermath: occasional double/triple damage, scales with TP (BG-Wiki). Weapon is Lv80+ Abyssea-era",
+   "note": "Abyssea-era (Lv80+ weapon, WS Lv85 per BG-Wiki). Not in a 75-cap ToAU game unless the Altonis mod adds it.",
+   "confidence": "high"
+  },
+  {
+   "id": 226,
+   "name": "Requiescat",
+   "key": "requiescat",
+   "skill": "sword",
+   "jobs": [
+    "war",
+    "rdm",
+    "pld",
+    "drk",
+    "sam",
+    "blu",
+    "cor",
+    "run"
+   ],
+   "skill_req": 357,
+   "sc": [
+    "gravitation",
+    "scission"
+   ],
+   "era": "later",
+   "category": "aeonic",
+   "weapon": "Sequence",
+   "aftermath": "Aeonic Aftermath: boosts skillchain/magic-burst damage and enables Radiance/Umbra (BG-Wiki). Lv99-era",
+   "note": "Lv99-era Aeonic WS (BG-Wiki). Aeonic gear also gives it a Level-3 property (see sc_aeonic).",
+   "confidence": "medium",
+   "sc_aeonic": [
+    "darkness",
+    "gravitation",
+    "scission"
+   ]
+  },
+  {
+   "id": 227,
+   "name": "Knights of Rotund",
+   "key": "knights_of_rotund",
+   "skill": "sword",
+   "jobs": [],
+   "skill_req": null,
+   "sc": [
+    "light"
+   ],
+   "era": "later",
+   "category": "joke",
+   "note": "Joke-weapon variant WS (BG-Wiki lists it for all jobs via the joke weapon).",
+   "confidence": "medium"
+  },
+  {
+   "id": 228,
+   "name": "Final Paradise",
+   "key": "final_paradise",
+   "skill": "hand_to_hand",
+   "jobs": [],
+   "skill_req": null,
+   "sc": [
+    "light"
+   ],
+   "era": "later",
+   "category": "joke",
+   "note": "Joke-weapon variant WS (BG-Wiki lists it for all jobs via the joke weapon).",
+   "confidence": "medium"
+  },
+  {
+   "id": 229,
+   "name": "Fast Blade II",
+   "key": "fast_blade_ii",
+   "skill": "sword",
+   "jobs": [],
+   "skill_req": null,
+   "sc": [
+    "fusion"
+   ],
+   "era": "later",
+   "category": "later_other",
+   "note": "No plain skill requirement; BG-Wiki lists this as a later-era (Lv99) WS.",
+   "confidence": "medium"
+  },
+  {
+   "id": 230,
+   "name": "Dragon Blow",
+   "key": "dragon_blow",
+   "skill": "hand_to_hand",
+   "jobs": [],
+   "skill_req": null,
+   "sc": [
+    "distortion"
+   ],
+   "era": "later",
+   "category": "later_other",
+   "note": "No plain skill requirement; BG-Wiki lists this as a later-era (Lv99) WS.",
+   "confidence": "medium"
+  },
+  {
+   "id": 231,
+   "name": "Maru Kala",
+   "key": "maru_kala",
+   "skill": "hand_to_hand",
+   "jobs": [],
+   "skill_req": null,
+   "sc": [
+    "detonation",
+    "compression",
+    "distortion"
+   ],
+   "era": "later",
+   "category": "later_other",
+   "note": "No plain skill requirement; BG-Wiki lists this as a later-era (Lv99) WS.",
+   "confidence": "medium"
+  },
+  {
+   "id": 232,
+   "name": "Ruthless Stroke",
+   "key": "ruthless_stroke",
+   "skill": "dagger",
+   "jobs": [],
+   "skill_req": null,
+   "sc": [
+    "liquefaction",
+    "impaction",
+    "fragmentation"
+   ],
+   "era": "later",
+   "category": "later_other",
+   "note": "No plain skill requirement; BG-Wiki lists this as a later-era (Lv99) WS.",
+   "confidence": "medium"
+  },
+  {
+   "id": 233,
+   "name": "Imperator",
+   "key": "imperator",
+   "skill": "sword",
+   "jobs": [],
+   "skill_req": null,
+   "sc": [
+    "detonation",
+    "compression",
+    "distortion"
+   ],
+   "era": "later",
+   "category": "later_other",
+   "note": "No plain skill requirement; BG-Wiki lists this as a later-era (Lv99) WS.",
+   "confidence": "medium"
+  },
+  {
+   "id": 234,
+   "name": "Dagda",
+   "key": "dagda",
+   "skill": "club",
+   "jobs": [],
+   "skill_req": null,
+   "sc": [
+    "transfixion",
+    "scission",
+    "gravitation"
+   ],
+   "era": "later",
+   "category": "later_other",
+   "note": "No plain skill requirement; BG-Wiki lists this as a later-era (Lv99) WS.",
+   "confidence": "medium"
+  },
+  {
+   "id": 235,
+   "name": "Oshala",
+   "key": "oshala",
+   "skill": "staff",
+   "jobs": [],
+   "skill_req": null,
+   "sc": [
+    "induration",
+    "reverberation",
+    "fusion"
+   ],
+   "era": "later",
+   "category": "later_other",
+   "note": "No plain skill requirement; BG-Wiki lists this as a later-era (Lv99) WS.",
+   "confidence": "medium"
+  },
+  {
+   "id": 238,
+   "name": "Uriel Blade",
+   "key": "uriel_blade",
+   "skill": "sword",
+   "jobs": [],
+   "skill_req": null,
+   "sc": [
+    "light",
+    "fragmentation",
+    "scission"
+   ],
+   "era": "later",
+   "category": "later_other",
+   "note": "No plain skill requirement; BG-Wiki lists this as a later-era (Lv73) WS.",
+   "confidence": "medium",
+   "sc_source": "bg-wiki (differs from LandSandBoat)"
+  },
+  {
+   "id": 239,
+   "name": "Glory Slash",
+   "key": "glory_slash",
+   "skill": "sword",
+   "jobs": [],
+   "skill_req": null,
+   "sc": [
+    "light",
+    "fusion"
+   ],
+   "era": "later",
+   "category": "later_other",
+   "note": "No plain skill requirement; BG-Wiki lists this as a later-era (Lv73) WS.",
+   "confidence": "medium"
+  },
+  {
+   "id": 240,
+   "name": "Tartarus Torpor",
+   "key": "tartarus_torpor",
+   "skill": "staff",
+   "jobs": [],
+   "skill_req": null,
+   "sc": [],
+   "era": "later",
+   "category": "later_other",
+   "note": "No plain skill requirement; BG-Wiki lists this as a later-era (Lv73) WS.",
+   "confidence": "medium"
+  }
+ ]
+}

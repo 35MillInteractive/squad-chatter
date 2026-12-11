@@ -1,0 +1,4 @@
+{
+  "_help": "Extra weapon skills for the Altonis pack. Intentionally EMPTY for now: the mod must stay compatible with everyone's vanilla XI Forever Offline first. Later, entries can use the same fields as data\\skillchain_data.json 'weaponskills' (id, name, key, skill, jobs, skill_req, sc, era, category). An entry whose id already exists replaces that entry.",
+  "weaponskills": []
+}

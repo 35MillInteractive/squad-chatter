@@ -1,0 +1,3038 @@
+#!/usr/bin/env python3
+"""
+SquadChatter bridge  -  the "tale keeper" brain.   (Python 3.8+, standard library only)
+
+Reads   bridge/outbox.jsonl   (written by the Ashita addon: your chat + game events)
+Writes  bridge/inbox.txt      (lines the addon prints as party chat)
+
+Modes (config.json "mode" or /sc mode):
+  ai      the local Ollama model writes squad dialogue
+  script  only hand-written scenes in story/scripts/*.txt
+  mixed   scenes play when triggered, AI fills the gaps
+
+Run:  start_bridge.bat   (or: python squadchatter_bridge.py)
+"""
+import argparse
+import collections
+import datetime
+import heapq
+import json
+import os
+import queue
+import random
+import re
+import shlex
+import sys
+import threading
+import time
+import traceback
+import urllib.error
+import urllib.request
+
+VERSION = "0.3.4"
+
+# --------------------------------------------------------------------------- paths
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+if SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, SCRIPT_DIR)
+HOME = os.path.dirname(os.path.abspath(__file__))
+try:
+    import forever_sync as fsync_mod
+except Exception:
+    fsync_mod = None
+try:
+    import packs as packs_mod
+except Exception:
+    packs_mod = None
+try:
+    import talekeeper as tk_mod
+except Exception:
+    tk_mod = None
+try:
+    import ls_engine
+except Exception:        # the rest of the bridge must still run if the linkshell module is missing
+    ls_engine = None
+
+
+def P(*parts):
+    return os.path.join(HOME, *parts)
+
+
+# --------------------------------------------------------------------------- constants
+PRESETS = {"silent": 0, "mute": 0, "quiet": 25, "normal": 50, "chatty": 80, "talkative": 80}
+
+DEFAULT_CONFIG = {
+    "mode": "mixed",
+    "style": "fantasy",
+    "native_squad_ignore": [],
+    "forever_sync": dict(fsync_mod.DEFAULTS, _help="Read XI Forever's own Squad data (read-only) and refresh squad sheets from it. path: file/folder (empty = auto-detect). mapping: logical field -> key(s) in that data. native_ai_chat: auto|on|off.") if fsync_mod else {},
+    "packs": {"_help": "Optional content packs in packs\\<name>. auto = detect the mod (read-only), on = always load, off = never. install_root = your XI Forever folder (empty = find it automatically).",
+              "altonis": "auto", "install_root": ""},
+    "guests": {"enabled": True, "range_yalms": 15, "timeout_seconds": 300, "max_active": 3, "generic_enabled": True,
+               "greet_on_join": True, "chime_chance": 30, "w_guest": 0.2, "w_guest_with_player": 0.35},
+    "callouts": {"verbosity": "normal", "min_gap_seconds": 3.0, "member_gap_seconds": 12.0, "tp_gap_seconds": 30.0,
+                 "max_per_minute": 8, "window_open": 3.0, "window_close": 10.0, "speak_delay": 0.5,
+                 "tp_ready_delay": 1.5, "burst_followup_seconds": 2.5, "player_ws": []},
+    "linkshell": dict(ls_engine.DEFAULTS) if ls_engine else {"enabled": False},
+    "player_name": "",
+    "player_desc": "",
+    "ollama": {"url": "http://localhost:11434", "model": "llama3.2:3b", "keep_alive": "30m", "think": False,
+               "num_predict": 120, "temperature": 0.8, "timeout_seconds": 60},
+    "chance": 35, "chime_chance": 25, "max_chimes": 1, "ambient_cooldown_seconds": 8,
+    "idle_chatter_seconds": 300, "max_reply_chars": 100, "max_reply_lines": 2,
+    "reply_delay_seconds": 1.0, "scene_line_gap_seconds": 2.5, "scene_quiet_seconds": 8,
+    "require_in_party": True, "delay_scale": 1.0,
+    "group_chain": {"enabled": True, "max_extra_exchanges": 1, "extra_chance": 35, "gap_min_seconds": 1.5, "gap_max_seconds": 4.0,
+                    "_help": "v3.4: when you speak to the whole group (y'all, guys, everyone, team, party, squad, folks, you two ...) the Tale Keeper plans who answers and in what order; each later mate sees the earlier replies. max_extra_exchanges: at most this many extra back-and-forth lines (0 = none). In battle the chain is at most 2."},
+    "talekeeper": {"enabled": True, "player_story_share": 0.35,
+                   "_help": "v3.4: the Tale Keeper picks every ambient topic from one prioritized blend: your own written story (story\\player_story.md, notes.md, /sc story add, current scene beats) first and never contradicted, then your current mission/quest, then the zone, then personal interests. player_story_share = share of ambient topics that come from your own story when you have written some (the rest splits zone 50 / mission 30 / interests 20)."},
+    "emotes": {"enabled": True, "reply_style": "both", "cooldown_seconds": 8, "emote_line_chance": 60,
+               "_help": "v3.3: squad mates react when you emote at them (/wave, /bow, /em ...). reply_style: text = a spoken reply, emote = a fake emote line like 'Kade waves back.', both = spoken reply plus sometimes the emote line. cooldown_seconds: per mate, stops spam. emote_line_chance: % chance of the extra emote line when reply_style is both."},
+    "implicit_address": {"enabled": True, "followup_seconds": 45, "group_second_reply_chance": 40,
+                         "_help": "v3.3: with exactly one summoned squad mate, a party line without a name is treated as said to that mate and always gets a reply. followup_seconds: a line without a name soon after you talked to a mate goes to that mate. With 2+ mates, a greeting/question/'everyone' line gets 1-2 replies."},
+    "event_chance": {"zone": 1.0, "level": 1.0, "ko": 1.0, "sc": 0.8, "defeat": 0.5, "item": 0.3},
+    "interest": {"boost": 1.0, "offtopic_factor": 0.85, "nudge_step": 0.02, "max_drift": 0.25,
+                 "talk_nudge": 1, "talk_max_drift": 15, "nudge_min_weight": 0.6},
+    "memory": {"w_player_spoke": 1.0, "w_player_event": 0.7, "w_script_line": 0.8,
+               "w_reply_to_player": 0.8, "w_reaction": 0.6, "w_ambient": 0.2, "chain_decay": 0.6,
+               "ambient_half_life_minutes": 10, "context_lines": 14, "context_min_weight": 0.35,
+               "context_always_last": 2, "summary_min_weight": 0.5, "summary_ambient_max": 3,
+               "session_min_ratio": 0.15, "w_unknown_speaker": 0.15, "w_callout": 0.12, "w_callout_player": 0.45,
+               "w_ls": 0.12, "w_ls_event": 0.12, "w_ls_reply": 0.45, "w_ls_player": 0.5, "summary_every": 30, "recap_chars": 1600, "world_chars": 2600},
+}
+
+# Fallback zone names (only used if the addon could not resolve a name). Known base-game ids.
+ZONES = {
+    100: "West Ronfaure", 101: "East Ronfaure", 102: "La Theine Plateau", 103: "Valkurm Dunes",
+    104: "Jugner Forest", 105: "Batallia Downs", 106: "North Gustaberg", 107: "South Gustaberg",
+    108: "Konschtat Highlands", 109: "Pashhow Marshlands", 110: "Rolanberry Fields",
+    111: "Beaucedine Glacier", 112: "Xarcabard", 113: "Cape Teriggan", 114: "Eastern Altepa Desert",
+    115: "West Sarutabaruta", 116: "East Sarutabaruta", 117: "Tahrongi Canyon",
+    118: "Buburimu Peninsula", 119: "Meriphataud Mountains", 120: "Sauromugue Champaign",
+    121: "The Sanctuary of Zi'Tah", 122: "Ro'Maeve", 123: "Yuhtunga Jungle", 124: "Yhoator Jungle",
+    125: "Western Altepa Desert", 126: "Qufim Island", 127: "Behemoth's Dominion", 128: "Valley of Sorrows",
+    230: "Southern San d'Oria", 231: "Northern San d'Oria", 232: "Port San d'Oria",
+    234: "Bastok Mines", 235: "Bastok Markets", 236: "Port Bastok", 237: "Metalworks",
+    238: "Windurst Waters", 239: "Windurst Walls", 240: "Port Windurst", 241: "Windurst Woods",
+    243: "Ru'Lud Gardens", 244: "Upper Jeuno", 245: "Lower Jeuno", 246: "Port Jeuno",
+    247: "Rabao", 248: "Selbina", 249: "Mhaura", 250: "Kazham", 252: "Norg",
+    50: "Aht Urhgan Whitegate", 53: "Nashmau",
+}
+
+
+# v3.3 emote table: verb -> log phrases (after the actor name), prompt wording, canned fallbacks, fake emote-back text
+EMOTES = {
+    "wave":     {"phrases": ["waves", "wave"], "does": "waves", "tone": "They are greeting you warmly.", "back": "waves back.", "canned": ["Hey, {player}.", "Good to see you."]},
+    "bow":      {"phrases": ["bows courteously", "bows"], "does": "bows", "tone": "They are showing respect.", "back": "bows in return.", "canned": ["No need for that.", "Likewise."]},
+    "cheer":    {"phrases": ["cheers"], "does": "cheers", "tone": "They are encouraging you.", "back": "cheers along.", "canned": ["Ha! Let's keep it up.", "That's the spirit."]},
+    "clap":     {"phrases": ["claps", "applauds"], "does": "claps", "tone": "They are applauding.", "back": "claps.", "canned": ["Thanks.", "Appreciate it."]},
+    "laugh":    {"phrases": ["laughs", "laugh"], "does": "laughs", "tone": "They find something funny.", "back": "laughs.", "canned": ["Heh.", "What's so funny?"]},
+    "cry":      {"phrases": ["cries", "begins to cry", "bursts into tears"], "does": "cries", "tone": "They are sad; be kind.", "back": "looks concerned.", "canned": ["Hey... you alright?", "I'm here."]},
+    "kneel":    {"phrases": ["kneels"], "does": "kneels", "tone": "They are kneeling before you.", "back": "nods solemnly.", "canned": ["Get up, {player}.", "Rise."]},
+    "salute":   {"phrases": ["salutes"], "does": "salutes", "tone": "They are saluting you.", "back": "salutes.", "canned": ["Sir.", "At ease."]},
+    "poke":     {"phrases": ["pokes"], "does": "pokes", "tone": "They are poking you playfully.", "back": "pokes back.", "canned": ["Hey!", "What was that for?"]},
+    "slap":     {"phrases": ["slaps"], "does": "slaps", "tone": "They slapped you; react with surprise.", "back": "rubs the spot.", "canned": ["Ow!", "Easy there."]},
+    "hurray":   {"phrases": ["cheers with", "lets out a hurray", "hurrahs", "hurrays"], "does": "cheers hurray", "tone": "They are celebrating.", "back": "raises a fist.", "canned": ["Hurray!", "Yeah!"]},
+    "no":       {"phrases": ["shakes", "shakes head"], "does": "shakes their head no", "tone": "They disagree.", "back": "shrugs.", "canned": ["No? Alright.", "Fair enough."]},
+    "yes":      {"phrases": ["nods"], "does": "nods yes", "tone": "They agree.", "back": "nods.", "canned": ["Good.", "Agreed."]},
+    "thank":    {"phrases": ["thanks", "bows in thanks"], "does": "thanks you", "tone": "They are thanking you.", "back": "nods.", "canned": ["Anytime.", "You're welcome."]},
+    "point":    {"phrases": ["points"], "does": "points", "tone": "They are pointing something out.", "back": "looks over.", "canned": ["What is it?", "See something?"]},
+    "think":    {"phrases": ["thinks", "ponders"], "does": "thinks", "tone": "They are thinking.", "back": "thinks.", "canned": ["What's on your mind?", "Hm."]},
+    "doze":     {"phrases": ["dozes", "dozes off"], "does": "dozes off", "tone": "They are sleepy.", "back": "yawns.", "canned": ["Tired, {player}?", "Rest if you need to."]},
+    "angry":    {"phrases": ["looks angry", "motions angrily", "is angry"], "does": "looks angry", "tone": "They are angry; stay calm.", "back": "stands ready.", "canned": ["Easy.", "Who upset you?"]},
+    "sulk":     {"phrases": ["sulks"], "does": "sulks", "tone": "They are sulking.", "back": "sighs.", "canned": ["What's wrong?", "Come on, cheer up."]},
+    "blush":    {"phrases": ["blushes"], "does": "blushes", "tone": "They are embarrassed.", "back": "looks away.", "canned": ["Heh.", "..."]},
+    "smile":    {"phrases": ["smiles"], "does": "smiles", "tone": "They are smiling at you.", "back": "smiles.", "canned": ["Good to see you smile.", "Heh."]},
+    "stagger":  {"phrases": ["staggers"], "does": "staggers", "tone": "They look hurt or dizzy; check on them.", "back": "steps closer.", "canned": ["You alright?", "Steady."]},
+    "jump":     {"phrases": ["jumps"], "does": "jumps", "tone": "They are jumping.", "back": "watches.", "canned": ["Energetic today.", "Ha."]},
+    "praise":   {"phrases": ["praises", "offers praise"], "does": "praises you", "tone": "They are praising you; be modest.", "back": "nods.", "canned": ["Thanks, {player}.", "Couldn't do it without you."]},
+    "welcome":  {"phrases": ["welcomes"], "does": "welcomes you", "tone": "They are welcoming you.", "back": "bows in welcome.", "canned": ["Glad to be here.", "Thanks."]},
+    "farewell": {"phrases": ["waves farewell", "waves goodbye", "bids farewell"], "does": "waves farewell", "tone": "They are saying goodbye.", "back": "waves farewell.", "canned": ["See you, {player}.", "Take care."]},
+    "dance":    {"phrases": ["dances", "begins dancing", "starts dancing"], "does": "dances", "tone": "They are dancing.", "back": "taps a foot.", "canned": ["Nice moves.", "Ha!"]},
+    "panic":    {"phrases": ["panics"], "does": "panics", "tone": "They are panicking; calm them.", "back": "looks around.", "canned": ["Calm down.", "What's wrong?"]},
+    "upset":    {"phrases": ["looks upset", "looks disgusted", "is upset"], "does": "looks upset", "tone": "They are upset.", "back": "frowns.", "canned": ["What's wrong?", "Talk to me."]},
+    "amazed":   {"phrases": ["looks amazed", "is amazed"], "does": "looks amazed", "tone": "They are amazed.", "back": "looks amazed.", "canned": ["Something special?", "Impressive, huh?"]},
+    "surprised":{"phrases": ["looks surprised", "is surprised"], "does": "looks surprised", "tone": "They are surprised.", "back": "blinks.", "canned": ["What happened?", "Hm?"]},
+    "fume":     {"phrases": ["fumes"], "does": "fumes", "tone": "They are annoyed.", "back": "raises an eyebrow.", "canned": ["Easy now.", "Let it go."]},
+    "shocked":  {"phrases": ["looks shocked", "is shocked"], "does": "looks shocked", "tone": "They are shocked.", "back": "stares.", "canned": ["What is it?", "You okay?"]},
+    "comfort":  {"phrases": ["comforts", "offers comfort"], "does": "comforts you", "tone": "They are comforting you; accept kindly.", "back": "nods gently.", "canned": ["Thanks, {player}.", "I'm fine. Really."]},
+    "sigh":     {"phrases": ["sighs"], "does": "sighs", "tone": "They are sighing.", "back": "glances over.", "canned": ["Long day?", "Something wrong?"]},
+    "grin":     {"phrases": ["grins"], "does": "grins", "tone": "They are grinning.", "back": "grins.", "canned": ["What are you planning?", "Heh."]},
+    "joy":      {"phrases": ["jumps for joy", "motions joyfully"], "does": "is joyful", "tone": "They are happy.", "back": "smiles.", "canned": ["Good mood, huh?", "Glad to see it."]},
+    "stare":    {"phrases": ["stares"], "does": "stares", "tone": "They are staring at you.", "back": "stares back.", "canned": ["What?", "Something on my face?"]},
+    "doubt":    {"phrases": ["looks doubtful", "motions doubtfully"], "does": "looks doubtful", "tone": "They are doubtful.", "back": "shrugs.", "canned": ["Trust me.", "You'll see."]},
+    "huh":      {"phrases": ["shrugs", "looks confused"], "does": "looks confused", "tone": "They are confused.", "back": "tilts their head.", "canned": ["Hm?", "What is it?"]},
+    "psych":    {"phrases": ["is psyched", "pumps"], "does": "is psyched up", "tone": "They are pumped up.", "back": "cracks their knuckles.", "canned": ["Let's go!", "Ready when you are."]},
+    "custom":   {"phrases": [], "does": "emotes", "tone": "React naturally.", "back": "nods.", "canned": ["Heh.", "Hm?", "Alright, {player}."]},
+}
+
+BROADCAST_WORDS = re.compile(r"\b(squad|party|everyone|everybody|guys|team|all of you|you all|y'all)\b", re.I)
+
+
+# --------------------------------------------------------------------------- small utils
+def now():
+    return time.time()
+
+
+def clamp(x, lo, hi):
+    return max(lo, min(hi, x))
+
+
+def deep_merge(base, over):
+    out = json.loads(json.dumps(base))
+    for k, v in (over or {}).items():
+        if isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = deep_merge(out[k], v)
+        else:
+            out[k] = v
+    return out
+
+
+def read_json(path, default=None):
+    try:
+        with open(path, "r", encoding="utf-8-sig") as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return default
+    except Exception as e:  # bad JSON: tell the user clearly
+        log("!! could not read %s: %s" % (os.path.basename(path), e))
+        return default
+
+
+def write_json(path, data):
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(data, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+    os.replace(tmp, path)
+
+
+def read_text(path, default=""):
+    try:
+        with open(path, "r", encoding="utf-8-sig") as f:
+            return f.read()
+    except FileNotFoundError:
+        return default
+
+
+def append_text(path, text):
+    with open(path, "a", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+
+
+_print_lock = threading.Lock()
+
+
+def log(msg):
+    with _print_lock:
+        try:
+            print("[%s] %s" % (time.strftime("%H:%M:%S"), msg), flush=True)
+        except UnicodeEncodeError:
+            print("[%s] %s" % (time.strftime("%H:%M:%S"), msg.encode("ascii", "replace").decode()), flush=True)
+
+
+def strip_think(text):
+    """Remove <think>...</think> blocks some models emit (and an unterminated trailing one)."""
+    if not text:
+        return text or ""
+    text = re.sub(r"<think>.*?</think>", "", text, flags=re.S | re.I)
+    text = re.sub(r"<think>.*\Z", "", text, flags=re.S | re.I)
+    text = re.sub(r"\A.*?</think>", "", text, flags=re.S | re.I)
+    return text.strip()
+
+
+def ascii_chat(text):
+    """FFXI chat is happiest with plain ASCII."""
+    rep = {"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2013": "-", "\u2014": "-",
+           "\u2026": "...", "\u00a0": " "}
+    for a, b in rep.items():
+        text = text.replace(a, b)
+    text = text.encode("ascii", "ignore").decode("ascii")
+    text = re.sub(r"[\x00-\x1f\x7f]", " ", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def parse_level(val, default=50):
+    """talkativeness: number 0-100 or a preset name."""
+    if isinstance(val, (int, float)):
+        return int(clamp(val, 0, 100))
+    s = str(val).strip().lower()
+    if s in PRESETS:
+        return PRESETS[s]
+    try:
+        return int(clamp(float(s), 0, 100))
+    except ValueError:
+        return None
+
+
+def mood_label(talk):
+    if talk <= 0:
+        return "silent"
+    if talk <= 35:
+        return "quiet"
+    if talk < 65:
+        return "normal"
+    return "chatty"
+
+
+def word_hit(text, kw):
+    kw = kw.lower().strip()
+    if not kw:
+        return False
+    if " " in kw or len(kw) <= 2:
+        return kw in text
+    return re.search(r"\b" + re.escape(kw), text) is not None
+
+
+# --------------------------------------------------------------------------- squad members
+class Member:
+    def __init__(self, path, data):
+        self.path = path
+        self.data = data
+        self.name = str(data.get("name", "")).strip()
+        self.aliases = [a.lower() for a in data.get("aliases", [])] + [self.name.lower()]
+        self.enabled = bool(data.get("enabled", False))
+        self.talk = parse_level(data.get("talkativeness", 50), 50)
+        self.talk_base = parse_level(data.get("talkativeness_base", self.talk), self.talk)
+        self.interests = []
+        for it in data.get("interests", []):
+            w = clamp(float(it.get("weight", 0.5)), 0.0, 1.0)
+            kws = [k.lower() for k in it.get("keywords", [])]
+            if not kws:
+                kws = [t for t in re.split(r"[^a-z]+", str(it.get("topic", "")).lower()) if len(t) > 3]
+            self.interests.append({"topic": str(it.get("topic", "")), "weight": w,
+                                   "base": clamp(float(it.get("base", w)), 0, 1), "keywords": kws})
+        self.dirty = False
+
+    # ---- persistence
+    def to_data(self):
+        d = dict(self.data)
+        d["enabled"] = self.enabled
+        d["talkativeness"] = self.talk
+        d["mood"] = mood_label(self.talk)
+        if self.talk_base != self.talk or "talkativeness_base" in d:
+            d["talkativeness_base"] = self.talk_base
+        d["interests"] = [{"topic": i["topic"], "weight": round(i["weight"], 3),
+                           "base": round(i["base"], 3), "keywords": i["keywords"]} for i in self.interests]
+        return d
+
+    def save(self):
+        if self.data.get("source") == "forever" and FSYNC is not None:
+            # synced sheet: Squad Chatter's own fields go to the overlay, the sheet keeps Forever's values
+            try:
+                FSYNC.write_overlay(self)
+            except Exception as e:
+                log("!! could not write overlay for %s: %s" % (self.name, e))
+            d = self.to_data()
+            base = read_json(self.path, None)
+            if isinstance(base, dict):
+                for k in fsync_mod.OVERLAY_KEYS:
+                    if k in base:
+                        d[k] = base[k]
+                d["talkativeness"] = base.get("talkativeness", d["talkativeness"])
+                d.pop("talkativeness_base", None)
+            write_json(self.path, d)
+            self.dirty = False
+            return
+        write_json(self.path, self.to_data())
+        self.data = self.to_data()
+        self.dirty = False
+
+    # ---- interests
+    def matches(self, text):
+        t = text.lower()
+        return [i for i in self.interests if any(word_hit(t, k) for k in i["keywords"])]
+
+    def interest_factor(self, text, cfg):
+        """>1 when the text touches something they love, <1 for things they find dull."""
+        hits = self.matches(text)
+        icfg = cfg["interest"]
+        if not hits:
+            return icfg["offtopic_factor"]
+        w = sum(i["weight"] for i in hits) / len(hits)
+        return clamp(1.0 + 2.0 * (w - 0.5) * icfg["boost"], 0.1, 2.5)
+
+    def find_interest(self, topic):
+        t = topic.lower().strip()
+        for i in self.interests:
+            if i["topic"].lower() == t:
+                return i
+        return None
+
+    def set_interest(self, topic, weight, keywords=None, as_base=True):
+        it = self.find_interest(topic)
+        weight = clamp(weight, 0.0, 1.0)
+        if it is None:
+            kws = [k.lower() for k in (keywords or [])] or \
+                  [t for t in re.split(r"[^a-z]+", topic.lower()) if len(t) > 3] or [topic.lower()]
+            it = {"topic": topic, "weight": weight, "base": weight, "keywords": kws}
+            self.interests.append(it)
+        else:
+            it["weight"] = weight
+            if as_base:
+                it["base"] = weight
+            if keywords:
+                it["keywords"] = [k.lower() for k in keywords]
+        self.dirty = True
+        return it
+
+    def describe_interests(self):
+        hi = sorted(self.interests, key=lambda i: -i["weight"])
+        loves = [i["topic"] for i in hi if i["weight"] >= 0.65][:4]
+        dull = [i["topic"] for i in reversed(hi) if i["weight"] <= 0.35][:3]
+        parts = []
+        if loves:
+            parts.append("Cares about: " + "; ".join(loves) + ".")
+        if dull:
+            parts.append("Finds dull: " + "; ".join(dull) + ".")
+        return " ".join(parts)
+
+
+def load_members():
+    members = []
+    d = P("squad")
+    if not os.path.isdir(d):
+        return members
+    for fn in sorted(os.listdir(d)):
+        if not fn.lower().endswith(".json") or fn.startswith("_"):
+            continue
+        data = read_json(os.path.join(d, fn))
+        if isinstance(data, dict) and data.get("name"):
+            if data.get("source") == "forever" and FSYNC is not None:
+                data = FSYNC.apply_overlay(data)
+            members.append(Member(os.path.join(d, fn), data))
+    return members
+
+
+STYLES = ("fantasy", "mmo", "mixed")
+
+STYLE_GUIDE = {
+    "fantasy": (
+        "TALK STYLE: fantasy role-play. Speak fully in character as a person who lives in Vana'diel. No player slang, no abbreviations."),
+    "mmo": (
+        "TALK STYLE: fellow MMO player. Sound like a real person playing Final Fantasy XI in the level-75 era with friends, chatting in party chat. "
+        "Casual and relaxed, contractions, short. Light chat abbreviations are fine but use them sparingly (lol, gj, brb, ty, np, gz). "
+        "Talk about the things players talk about: pulls, TP, gear and upgrades, drops, camping NMs, leveling spots and camps, EXP chains, "
+        "skillchains and magic bursts, subjobs, food, resting, AFK. Stay inside the game world: no real-world topics, no mention of software, "
+        "mods, servers, AI, or anything outside the game. Do not break character as a fellow player."),
+    "mixed": (
+        "TALK STYLE: mixed. Mostly in-character fantasy role-play, with an occasional casual player-style remark (a short 'gj' or a comment about TP, "
+        "gear or pulls) now and then. Stay inside the game world: no real-world, software or AI references."),
+}
+STYLE_EXAMPLES = {
+    "fantasy": ["Stay close, the road ahead is unkind.", "Well fought. Rest a moment before we press on.", "The sea wind carries old songs tonight."],
+    "mmo": ["pulling next, ready?", "nice sc! gj", "anyone need this drop?", "tp at 100, ws when ready", "brb 2 min", "this camp is slow, try the dunes?"],
+    "mixed": ["Well struck! gj on that skillchain.", "Hold a moment, my TP is nearly ready.", "A fine drop. Anyone need it?"],
+}
+
+
+def norm_style(v, default=None):
+    if v is None:
+        return default
+    t = str(v).strip().lower()
+    return t if t in STYLES else default
+
+
+# --------------------------------------------------------------------------- guest NPCs
+class GuestSheet:
+    def __init__(self, path, data):
+        self.path, self.data = path, data
+        self.names = [str(n).strip().lower() for n in data.get("names", []) if str(n).strip()]
+        if data.get("name"):
+            self.names.append(str(data["name"]).strip().lower())
+        self.enabled = bool(data.get("enabled", True))
+        self.generic = "*" in self.names
+        z = data.get("zone")
+        self.zones = [str(x).strip().lower() for x in (z if isinstance(z, list) else ([z] if z not in (None, "") else []))]
+
+    def zone_ok(self, zone_name, zone_id):
+        if not self.zones:
+            return True
+        return (zone_name or "").lower() in self.zones or str(zone_id) in self.zones
+
+
+PACKS = None     # packs.PackManager, set by Bridge
+FSYNC = None     # forever_sync.ForeverSync, set by Bridge
+
+
+def load_guest_sheets():
+    """squad/guests/*.json plus the guest sheets of every active content pack. A sheet that belongs to a pack
+    (marked "pack": "<id>", or an old copy of a pack sheet left in squad/guests) is skipped while that pack is off."""
+    sheets = []
+    files = []
+    d = P("squad", "guests")
+    if os.path.isdir(d):
+        files = [os.path.join(d, fn) for fn in sorted(os.listdir(d)) if fn.lower().endswith(".json")]
+    pack_files = PACKS.guest_files() if PACKS else []
+    pack_names = {os.path.basename(f).lower() for f in pack_files}
+    for path in files:
+        data = read_json(path)
+        if not isinstance(data, dict):
+            continue
+        if PACKS:
+            pid = PACKS.pack_of_legacy_guest(path, data)
+            if pid and (not PACKS.active(pid) or os.path.basename(path).lower() in pack_names):
+                continue          # pack off, or the pack's own copy is the one to use
+        elif data.get("pack"):
+            continue
+        sheets.append(GuestSheet(path, data))
+    for path in pack_files:
+        data = read_json(path)
+        if isinstance(data, dict):
+            sheets.append(GuestSheet(path, data))
+    return sheets
+
+
+class Guest:
+    """A live guest: a Member-like object so the prompt / interest code can be reused."""
+    is_guest = True
+
+    def __init__(self, name, sheet, generic):
+        d = dict(sheet.data) if sheet else {}
+        self.sheet = sheet
+        self.name = name
+        self.generic = generic
+        self.enabled = True
+        self.aliases = [name.lower()]
+        self.data = d
+        self.talk = parse_level(d.get("talkativeness", 40), 40)
+        self.talk_base = self.talk
+        self.style = norm_style(d.get("style"))
+        self.story = bool(d.get("story", False))
+        self.special = bool(d.get("special", False))
+        self.interests = []
+        for it in d.get("interests", []):
+            w = clamp(float(it.get("weight", 0.5)), 0.0, 1.0)
+            kws = [k.lower() for k in it.get("keywords", [])] or \
+                  [t for t in re.split(r"[^a-z]+", str(it.get("topic", "")).lower()) if len(t) > 3]
+            self.interests.append({"topic": str(it.get("topic", "")), "weight": w, "base": w, "keywords": kws})
+        self.idx = None
+        self.dist = None
+        self.joined = now()
+        self.last_touch = now()
+        self.manual = False
+        self.dirty = False
+
+    matches = Member.matches
+    interest_factor = Member.interest_factor
+    describe_interests = Member.describe_interests
+    find_interest = Member.find_interest
+    set_interest = Member.set_interest
+
+    def save(self):
+        pass
+
+
+# --------------------------------------------------------------------------- memory / weights
+class Entry:
+    __slots__ = ("ts", "who", "text", "weight", "player", "kind")
+
+    def __init__(self, who, text, weight, player, kind):
+        self.ts, self.who, self.text, self.weight, self.player, self.kind = now(), who, text, weight, player, kind
+
+
+LOG_LINE = re.compile(r"^- (\d\d:\d\d:\d\d) \| w([\d.]+) \| ([PA]) \| (.*)$")
+
+
+
+# --------------------------------------------------------------------------- v3.4 reply finishing (sentence boundaries, never trail off)
+_TERM = re.compile(r"[.!?~][\"')\]*]*$")
+_ELL = re.compile(r"(\.\.\.|\u2026)[\"')\]*]*$")
+_DANGLING = {"and", "or", "but", "the", "a", "an", "to", "of", "in", "on", "at", "for", "with", "is", "are", "was", "were", "be", "you're",
+             "we", "my", "your", "that", "than", "as", "so", "if", "when", "because", "could", "would", "should", "can", "will",
+             "not", "just", "his", "her", "their", "from", "by", "about", "into", "who", "what"}
+
+
+def split_sentences(text):
+    parts = re.findall(r".+?(?:[.!?~]+[\"')\]*]*(?=\s|$)|$)", (text or "").strip())
+    return [p.strip() for p in parts if p.strip()]
+
+
+def sentence_complete(sent):
+    sent = (sent or "").strip()
+    return bool(sent) and bool(_TERM.search(sent) or _ELL.search(sent))   # an ellipsis ending is vetted in finalize_reply
+
+
+def _last_word(sent):
+    w = re.findall(r"[\w']+", sent)
+    return w[-1].lower() if w else ""
+
+
+def salvage_clause(sent):
+    """A cut-off sentence: keep the longest finished clause (cut at a comma that doesn't leave 'and'/'the' dangling)."""
+    t = _ELL.sub("", sent).rstrip(" ,;:-")
+    pos = [m.start() for m in re.finditer(r",", t)]
+    for p in reversed(pos):
+        head = t[:p].rstrip(" ,;:-")
+        words = re.findall(r"[\w']+", head)
+        if len(words) >= 3 and words[-1].lower() not in _DANGLING:
+            return head + "."
+    return None
+
+
+def split_long(sent, maxc):
+    """Split one over-long sentence into lines <= maxc at clause boundaries (no truncation, no ellipsis)."""
+    out = []
+    rest = sent.strip()
+    while len(rest) > maxc:
+        cut = -1
+        for pat in (r", ", r"; ", r": ", r" - ", r" and ", r" but ", r" so ", r" because "):
+            for m in re.finditer(pat, rest):
+                end = m.end() if pat.startswith(r",") or pat.startswith(r";") or pat.startswith(r":") else m.start()
+                left = rest[:end].rstrip()
+                if 20 <= len(left) <= maxc:
+                    cut = max(cut, end)
+            if cut > 0:
+                break
+        if cut <= 0:
+            cut = rest.rfind(" ", 0, maxc)
+            if cut < 20:
+                cut = maxc
+        out.append(rest[:cut].strip())
+        rest = rest[cut:].strip()
+    if rest:
+        out.append(rest)
+    return out
+
+
+def finalize_reply(text, maxc, maxl, truncated=False):
+    """Model text -> chat lines: whole sentences only, packed to <= maxc chars, split at sentence/clause boundaries, at most maxl lines."""
+    sents = split_sentences(text)
+    if not sents:
+        return []
+    kept, broke = [], False
+    for i, sent in enumerate(sents):          # an ellipsis is fine only for a one/two-word beat ("Hmm...", "Well...") and never at the very end of a longer reply
+        if _ELL.search(sent):
+            w = len(re.findall(r"\w+", sent))
+            if not truncated and w <= 2 and (i < len(sents) - 1 or len(sents) == 1):
+                kept.append(sent)
+                continue
+            broke = True
+            break
+        kept.append(sent)
+    if broke and kept and _ELL.search(kept[-1]):
+        kept.pop()
+    sents = kept
+    if not sents:
+        return []
+    last = sents[-1]
+    if not (_TERM.search(last) or _ELL.search(last)):
+        if not truncated and _last_word(last) not in _DANGLING:
+            sents[-1] = last.rstrip(" ,;:-") + "."          # finished thought, just no full stop
+        elif len(sents) > 1:
+            sents = sents[:-1]
+        else:
+            fixed = salvage_clause(last)
+            if not fixed:
+                return []
+            sents = [fixed]
+    lines, cur = [], ""
+    for sent in sents:
+        pieces = split_long(sent, maxc)
+        if len(pieces) == 1:
+            if cur and len(cur) + 1 + len(pieces[0]) <= maxc:
+                cur += " " + pieces[0]
+            else:
+                if cur:
+                    lines.append(cur)
+                cur = pieces[0]
+        else:
+            if cur:
+                lines.append(cur)
+                cur = ""
+            lines.extend(pieces)
+    if cur:
+        lines.append(cur)
+    if len(lines) > maxl:
+        kept = lines[:maxl]
+        while kept and not sentence_complete(kept[-1]):
+            kept.pop()
+        if not kept:
+            kept = lines[:maxl]
+            kept[-1] = kept[-1].rstrip(" ,;:-") + "."
+        lines = kept
+    return lines
+
+
+class Memory:
+    """Weighted story memory: session log, recent context, recap and summaries."""
+
+    def __init__(self, cfg_get, state, llm):
+        self.cfg_get = cfg_get
+        self.state = state
+        self.llm = llm
+        self.entries = collections.deque(maxlen=500)
+        self.since_summary = 0
+        self.lock = threading.RLock()
+        self.session_started = False
+
+    @property
+    def mc(self):
+        return self.cfg_get()["memory"]
+
+    def add(self, who, text, weight, player, kind="line"):
+        text = ascii_chat(text)
+        if not text:
+            return None
+        e = Entry(who, text, clamp(weight, 0.0, 1.0), player, kind)
+        with self.lock:
+            self.entries.append(e)
+            self.since_summary += 1
+            if not self.session_started:
+                append_text(P("story", "session_log.md"), "\n## Session %s\n" % time.strftime("%Y-%m-%d %H:%M"))
+                self.session_started = True
+            append_text(P("story", "session_log.md"), "- %s | w%.2f | %s | %s: %s\n" % (
+                time.strftime("%H:%M:%S"), e.weight, "P" if player else "A", who, text))
+        return e
+
+    def eff_weight(self, e, t=None):
+        t = t or now()
+        if e.player:
+            return e.weight
+        half = max(1.0, float(self.mc["ambient_half_life_minutes"])) * 60.0
+        return e.weight * (0.5 ** ((t - e.ts) / half))
+
+    def context(self, who_label=None):
+        """(important lines, banter lines) - high-weight first, low-weight ambient mostly dropped.
+        who_label(name) -> display name (v3.4: marks squad mates who are not with the party right now)."""
+        mc = self.mc
+        t = now()
+        with self.lock:
+            items = list(self.entries)
+        keep, banter = [], []
+        always = set(id(e) for e in items[-int(mc["context_always_last"]):]) if mc["context_always_last"] else set()
+        for e in items:
+            w = self.eff_weight(e, t)
+            if w >= mc["context_min_weight"] or id(e) in always:
+                (keep if (e.weight >= mc["summary_min_weight"] or e.player) else banter).append(e)
+        n = int(mc["context_lines"])
+        keep = keep[-n:]
+        banter = banter[-3:]
+        lab = who_label or (lambda w: w)
+        fmt = lambda e: "%s: %s" % (lab(e.who), e.text)
+        return [fmt(e) for e in keep], [fmt(e) for e in banter]
+
+    # ---- recap / notes
+    def recap_text(self):
+        mc = self.mc
+        parts = []
+        manual = "\n".join(l for l in read_text(P("story", "recap.md")).splitlines()
+                           if l.strip() and not l.lstrip().startswith("#")).strip()
+        if manual:
+            parts.append(manual)
+        autos = self.parse_auto()
+        # rank auto-summaries by weight * recency, keep the best within the budget, show chronologically
+        scored = [((w * (0.9 ** (len(autos) - 1 - idx))), idx, w, txt) for idx, (h, w, txt) in enumerate(autos)]
+        budget = int(mc["recap_chars"]) - sum(len(p) for p in parts)
+        chosen = []
+        for sc_, idx, w, txt in sorted(scored, reverse=True):
+            if budget - len(txt) < 0:
+                continue
+            chosen.append((idx, txt))
+            budget -= len(txt)
+        for idx, txt in sorted(chosen):
+            parts.append(txt)
+        return "\n".join(parts).strip()
+
+    def parse_auto(self):
+        out, cur = [], None
+        for line in read_text(P("story", "recap_auto.md")).splitlines():
+            m = re.match(r"^### (.*?)\(weight ([\d.]+)\)", line)
+            if m:
+                cur = [m.group(1).strip(), float(m.group(2)), ""]
+                out.append(cur)
+            elif cur is not None and line.strip():
+                cur[2] += (" " if cur[2] else "") + line.strip()
+        return [tuple(x) for x in out]
+
+    def notes_text(self, n=10):
+        lines = [l.strip() for l in read_text(P("story", "notes.md")).splitlines() if l.strip() and not l.startswith("#")]
+        return "\n".join(lines[-n:])
+
+    def add_note(self, text):
+        append_text(P("story", "notes.md"), "- [%s] %s\n" % (time.strftime("%Y-%m-%d %H:%M"), ascii_chat(text)))
+        self.add("NOTE", text, 1.0, True, "note")
+
+    # ---- summaries
+    def pending_entries(self):
+        """Parse session_log.md from the saved offset."""
+        path = P("story", "session_log.md")
+        try:
+            size = os.path.getsize(path)
+        except OSError:
+            return [], 0
+        off = int(self.state.get("summarized_offset", 0))
+        if off > size:
+            off = 0
+        with open(path, "rb") as f:
+            f.seek(off)
+            raw = f.read(max(0, size - off)).decode("utf-8", "replace")
+        out = []
+        for line in raw.splitlines():
+            m = LOG_LINE.match(line)
+            if m:
+                out.append((m.group(1), float(m.group(2)), m.group(3) == "P", m.group(4)))
+        return out, size
+
+    def summarize(self, force=False):
+        """Fold unsummarized log lines into recap_auto.md. Returns a short status string."""
+        mc = self.mc
+        entries, size = self.pending_entries()
+        if not entries:
+            return "Nothing new to summarize."
+        total = len(entries)
+        player_n = sum(1 for e in entries if e[2])
+        ratio = player_n / float(total)
+        high = [e for e in entries if e[1] >= mc["summary_min_weight"]]
+        amb = [e for e in entries if e[1] < mc["summary_min_weight"]][-int(mc["summary_ambient_max"]):]
+        stamp = time.strftime("%Y-%m-%d %H:%M")
+        if len(high) < 2 or ratio < mc["session_min_ratio"]:
+            text = "A quiet stretch; nothing you did changed the story."
+            weight = round(ratio, 2)
+            note = "quiet"
+        else:
+            weight = round(min(1.0, ratio + 0.2), 2)
+            text = self.llm_summary(high, amb) or self.digest(high)
+            note = "ok"
+        append_text(P("story", "recap_auto.md"), "\n### %s (weight %.2f)\n%s\n" % (stamp, weight, text))
+        self.state["summarized_offset"] = size
+        self.since_summary = 0
+        save_state(self.state)
+        return "Summary saved (%s, interaction ratio %.0f%%, weight %.2f)." % (note, ratio * 100, weight)
+
+    def digest(self, high):
+        lines = ["%s" % e[3] for e in high[-6:]]
+        return " ".join(l if l.endswith((".", "!", "?")) else l + "." for l in lines)[:600]
+
+    def llm_summary(self, high, amb):
+        if self.cfg_get()["mode"] == "script" or not self.llm.available_hint():
+            return None
+        key = "\n".join("- " + e[3] for e in high[-25:])
+        flavor = "\n".join("- " + e[3] for e in amb)
+        prompt = ("Write 2-3 plain sentences for a 'Previously on...' recap of an Final Fantasy XI-style adventure. "
+                  "Use ONLY the KEY EVENTS below: things the player said, did, or was directly involved in. "
+                  "The FLAVOR lines are idle banter between squad mates: do NOT turn them into plot, new facts, names or places. "
+                  "At most mention one flavor detail as tone. Do not invent anything.\n\nKEY EVENTS:\n%s\n\nFLAVOR (not plot):\n%s\n"
+                  % (key, flavor or "(none)"))
+        out = self.llm.chat([{"role": "system", "content": "You write short, faithful story recaps."},
+                             {"role": "user", "content": prompt}], num_predict=140, quiet=True)
+        if not out:
+            return None
+        return ascii_chat(out)[:700]
+
+
+# --------------------------------------------------------------------------- Ollama
+class LLM:
+    def __init__(self, cfg_get, say_sys):
+        self.cfg_get = cfg_get
+        self.say_sys = say_sys
+        self.last_hint = 0.0
+        self.up = None
+        self.last_error = ""
+        self._tl = threading.local()
+
+    def was_truncated(self):
+        """v3.4: True if the last chat() on this thread stopped because it ran out of tokens (reply cut mid-thought)."""
+        return getattr(self._tl, "done", None) == "length"
+
+    def available_hint(self):
+        return self.up is not False
+
+    def _post(self, path, payload, timeout):
+        url = self.cfg_get()["ollama"]["url"].rstrip("/") + path
+        req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"),
+                                     headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read().decode("utf-8"))
+
+    def chat(self, messages, num_predict=None, quiet=False):
+        o = self.cfg_get()["ollama"]
+        payload = {"model": o["model"], "messages": messages, "stream": False, "keep_alive": o["keep_alive"],
+                   "think": bool(o.get("think", False)),
+                   "options": {"num_predict": int(num_predict or o["num_predict"]),
+                               "temperature": float(o["temperature"]), "top_p": 0.9}}
+        try:
+            data = self._post("/api/chat", payload, float(o["timeout_seconds"]))
+            self._tl.done = data.get("done_reason")
+            self.up = True
+            return strip_think((data.get("message") or {}).get("content", "")).strip()
+        except urllib.error.HTTPError as e:
+            self.up = True
+            body = ""
+            try:
+                body = e.read().decode("utf-8", "replace")
+            except Exception:
+                pass
+            if e.code == 404 or "not found" in body.lower():
+                self.hint("Ollama is running but model '%s' is missing. Run:  ollama pull %s" % (o["model"], o["model"]))
+            else:
+                self.hint("Ollama error %s: %s" % (e.code, body[:120]))
+        except Exception as e:
+            self.up = False
+            self.hint("Can't reach Ollama at %s (%s). Start it (it usually runs in the tray) and I'll try again." % (
+                o["url"], getattr(e, "reason", e)))
+        return None
+
+    def hint(self, msg):
+        self.last_error = msg
+        if now() - self.last_hint > 120:
+            self.last_hint = now()
+            log("!! " + msg)
+            self.say_sys(msg)
+
+
+# --------------------------------------------------------------------------- scripted scenes
+RESERVED = {"title", "when", "once", "chance", "cooldown", "needs", "desc"}
+
+
+class Scene:
+    def __init__(self, name, path):
+        self.name, self.path = name, path
+        self.title = name
+        self.triggers = []   # (kind, arg)
+        self.once = False
+        self.chance = 100
+        self.cooldown = 60
+        self.needs = []
+        self.steps = []      # ("say", speaker, text) | ("narr", text) | ("wait", s) | ("act", [tokens])
+        self.last_played = 0.0
+
+
+LEGACY_PACK_SCENES = {"port_altonis.txt": "altonis"}     # old installs keep this scene in story/scripts
+
+
+def parse_scripts():
+    scenes = {}
+    files = []
+    d = P("story", "scripts")
+    if os.path.isdir(d):
+        for fn in sorted(os.listdir(d)):
+            if fn.lower().endswith(".txt") and fn.lower() != "readme.txt":
+                pid = LEGACY_PACK_SCENES.get(fn.lower())
+                if pid and (PACKS is None or not PACKS.active(pid)):
+                    continue
+                files.append(os.path.join(d, fn))
+    if PACKS:
+        files += PACKS.scene_files()
+    for path in files:
+        fn = os.path.basename(path)
+        cur = None
+        with open(path, "r", encoding="utf-8-sig") as f:
+            for n, raw in enumerate(f, 1):
+                line = raw.strip()
+                if not line or line.startswith("#"):
+                    continue
+                if line.startswith("=="):
+                    nm = line.strip("= ").strip().lower().replace(" ", "_")
+                    cur = Scene(nm, fn)
+                    scenes[nm] = cur
+                    continue
+                if cur is None:
+                    log("!! %s line %d: text before the first '== scene' line, ignored" % (fn, n))
+                    continue
+                if line.startswith("@"):
+                    try:
+                        toks = shlex.split(line[1:])
+                        if toks and toks[0].lower() == "wait":
+                            cur.steps.append(("wait", float(toks[1]) if len(toks) > 1 else 1.0))
+                        elif toks:
+                            cur.steps.append(("act", toks))
+                    except ValueError as e:
+                        log("!! %s line %d: bad action (%s)" % (fn, n, e))
+                    continue
+                m = re.match(r"^([^:]{1,40}):\s*(.*)$", line)
+                if not m:
+                    log("!! %s line %d: don't understand '%s'" % (fn, n, line[:40]))
+                    continue
+                key, val = m.group(1).strip(), m.group(2).strip()
+                lk = key.lower()
+                if lk in RESERVED:
+                    if lk == "title":
+                        cur.title = val
+                    elif lk == "when":
+                        parts = val.split(None, 1)
+                        if parts:
+                            cur.triggers.append((parts[0].lower(), parts[1].strip().strip('"') if len(parts) > 1 else ""))
+                    elif lk == "once":
+                        cur.once = val.lower() in ("yes", "true", "1", "y")
+                    elif lk == "chance":
+                        cur.chance = int(clamp(float(val.rstrip("%")), 0, 100))
+                    elif lk == "cooldown":
+                        cur.cooldown = float(val.rstrip("s"))
+                    elif lk == "needs":
+                        cur.needs = [x.strip().lower() for x in val.split(",") if x.strip()]
+                elif lk == "narrate":
+                    cur.steps.append(("narr", val))
+                else:
+                    cur.steps.append(("say", key, val))
+    return scenes
+
+
+# --------------------------------------------------------------------------- state file
+def load_state():
+    s = read_json(P("story", "state.json"), {}) or {}
+    s.setdefault("played_once", [])
+    s.setdefault("summarized_offset", 0)
+    return s
+
+
+_state_lock = threading.Lock()
+
+
+def save_state(s):
+    with _state_lock:
+        try:
+            write_json(P("story", "state.json"), s)
+        except Exception as e:
+            log("!! could not save state.json: %s" % e)
+
+
+# --------------------------------------------------------------------------- the bridge
+class Bridge:
+    def __init__(self, args):
+        global PACKS
+        self.args = args
+        self.cfg = self.load_config()
+        self.packs = None
+        if packs_mod:
+            try:
+                self.packs = packs_mod.PackManager(self.cfg.get("packs"), HOME, log)
+            except Exception as e:
+                log("!! content packs unavailable (%s)" % e)
+        PACKS = self.packs
+        global FSYNC
+        self.fsync = None
+        self.greet_last = {}
+        self.native_lines = []
+        self.native_last = 0.0
+        if fsync_mod:
+            try:
+                self.fsync = fsync_mod.ForeverSync(self, self.cfg.get("forever_sync"), self.forever_root, log)
+                FSYNC = self.fsync
+                self.fsync.sync_into_sheets()
+            except Exception as e:
+                log("!! forever_sync unavailable (%s)" % e)
+        self.state = load_state()
+        self.members = load_members()
+        self.guest_sheets = load_guest_sheets()
+        self.guests = {}            # lower name -> Guest
+        self.last_npcsay = {}
+        self.scenes = parse_scripts()
+        self.player = self.cfg["player_name"]
+        self.player_info = self.cfg.get("player_desc", "")
+        self.player_level = 0
+        self.player_job = ""
+        self.party = []
+        self.party_seen = False     # v3.2: True once the addon has reported the party list
+        self._tl = threading.local()
+        self.weather_id = None      # v3.4: from the addon (0x057)
+        self.vtime = None
+        self.director = None
+        self.story_log = None
+        self.emote_last = {}        # v3.3: mate name -> last emote reaction time
+        self.conv_partner = None    # v3.3: mate the player last talked to
+        self.conv_partner_t = 0.0
+        self.in_fight = False       # v3.3: last combat state from the addon
+        self.zone_name = ""
+        self.zone_id = None
+        self.enabled = True
+        self.llm = LLM(lambda: self.cfg, self.say_sys)
+        self.mem = Memory(lambda: self.cfg, self.state, self.llm)
+        self.events = queue.Queue()
+        self.sched = []
+        self.sched_seq = 0
+        self.sched_cv = threading.Condition()
+        self.inbox_lock = threading.Lock()
+        self.speech_end = 0.0
+        self.scene_end = 0.0
+        self.last_ambient = 0.0
+        self.last_player_t = now()
+        self.last_idle = now()
+        self.running = True
+        self.lvl_seen = {}
+        self.out_pos = 0
+        self.rng = random.Random(args.seed)
+        self.nudge_dirty_at = 0.0
+        self.party_times = collections.deque(maxlen=400)
+        self.ls = None
+        try:
+            if ls_engine:
+                self.ls = ls_engine.Linkshell(self, self.ls_helpers())
+        except Exception as e:
+            log("!! linkshell unavailable (%s) - everything else still works.\n%s" % (e, traceback.format_exc()))
+        try:
+            if tk_mod:
+                self.story_log = tk_mod.StoryLog(P("data", "story_names.json"), P("story", "progress.json"))
+                self.director = tk_mod.Director(P("story"), lambda: self.cfg, tk_mod.ZoneFlavor(P("data", "zone_flavor.json"), P("story", "zone_flavor_custom.json")),
+                                                self.story_log, tk_mod.PlayerStory(P("story")))
+        except Exception as e:
+            log("!! tale keeper director unavailable (%s) - the rest still works.\n%s" % (e, traceback.format_exc()))
+        self.engine = None
+        try:
+            import sc_engine
+            self.engine = sc_engine.Engine(self)
+        except Exception as e:
+            log("!! skillchain callouts unavailable (%s) - everything else still works." % e)
+
+    def log(self, msg):
+        log(msg)
+
+    def path(self, *parts):
+        return P(*parts)
+
+    def ls_helpers(self):
+        import types as _t
+        return _t.SimpleNamespace(Member=Member, parse_level=parse_level, mood_label=mood_label, ascii_chat=ascii_chat,
+                                  STYLE_GUIDE=STYLE_GUIDE, STYLE_EXAMPLES=STYLE_EXAMPLES)
+
+    def party_lines_last_hour(self):
+        t = now()
+        return len([x for x in self.party_times if t - x < 3600])
+
+    # ---- config
+    def load_config(self):
+        cfg = deep_merge(DEFAULT_CONFIG, read_json(P("config.json"), {}) or {})
+        if self.args.model:
+            cfg["ollama"]["model"] = self.args.model
+        if self.args.ollama_url:
+            cfg["ollama"]["url"] = self.args.ollama_url
+        if self.args.mode:
+            cfg["mode"] = self.args.mode
+        if self.args.fast:
+            cfg["delay_scale"] = 0.0
+        if cfg["mode"] not in ("ai", "script", "mixed"):
+            log("!! config mode '%s' is not ai/script/mixed; using mixed" % cfg["mode"])
+            cfg["mode"] = "mixed"
+        return cfg
+
+    def save_cfg_key(self, key, value):
+        raw = read_json(P("config.json"), {}) or {}
+        raw[key] = value
+        write_json(P("config.json"), raw)
+
+    # ---- output (inbox)
+    def raw_emit(self, kind, speaker, text):
+        text = ascii_chat(text)[:230]
+        if not text:
+            return
+        if kind in ("party", "emote") and self.presence_required():
+            sm = self.is_squad_speaker(speaker)
+            if sm is not None and (not sm.enabled or self.is_template(sm) or not self.is_present(sm)):
+                log("(skipped: %s is not summoned right now) %s" % (sm.name, text))
+                return
+        if kind == "party" and self.native_dup(speaker, text):
+            log("(skipped: Forever's AI chat just said this) %s: %s" % (speaker, text))
+            return
+        if kind == "party":
+            self.party_times.append(now())
+        line = "%s\t%s\t%s\n" % (kind, ascii_chat(speaker).replace("\t", " "), text)
+        with self.inbox_lock:
+            with open(P("bridge", "inbox.txt"), "a", encoding="utf-8", newline="\n") as f:
+                f.write(line)
+        log("-> %s %s%s" % (kind, speaker + ": " if speaker else "", text))
+
+    def schedule(self, delay, fn):
+        delay = delay * self.cfg["delay_scale"]
+        with self.sched_cv:
+            self.sched_seq += 1
+            heapq.heappush(self.sched, (now() + delay, self.sched_seq, fn))
+            self.sched_cv.notify()
+
+    def say_sys(self, text):
+        for chunk in self.wrap(text):
+            self.raw_emit("sys", "", chunk)
+
+    @staticmethod
+    def wrap(text, width=100):
+        import textwrap
+        return textwrap.wrap(ascii_chat(text), width) or []
+
+    def speak(self, member_name, text, gap=None, is_member=True):
+        """Queue a line to appear after the current speech finishes."""
+        cfgd = self.cfg
+        base = max(now(), self.speech_end)
+        gap = cfgd["reply_delay_seconds"] if gap is None else gap
+        t = base + gap * cfgd["delay_scale"]
+        self.speech_end = t
+        kind = "party" if is_member else "say"
+        with self.sched_cv:
+            self.sched_seq += 1
+            heapq.heappush(self.sched, (t, self.sched_seq, lambda: self.raw_emit(kind, member_name, text)))
+            self.sched_cv.notify()
+        return t
+
+    # ---- member helpers
+    @staticmethod
+    def norm_party_name(n):
+        """Party-list / entity name -> comparable name: drop chat colour bytes, bracket tags, edge punctuation, lowercase."""
+        n = str(n or "")
+        n = re.sub(r"[\x00-\x1f\x7f-\xff]", "", n)
+        n = re.sub(r"[\[<({][^\]>)}]*[\]>)}]", " ", n)
+        return n.strip(" \t.:*'-_!?").lower()
+
+    def presence_required(self):
+        return bool(self.cfg.get("require_in_party", True))
+
+    def is_present(self, m):
+        """v3.2: a squad mate is present only while it is in the party list reported by the addon.
+        The roster synced from Forever (forever_sync) never implies presence. Unknown party = nobody present."""
+        if not self.presence_required():
+            return True
+        if not self.party_seen and not self.party:
+            return False
+        have = {self.norm_party_name(p) for p in (self.party or [])}
+        have.discard("")
+        names = {self.norm_party_name(m.name)} | {self.norm_party_name(a) for a in m.aliases}
+        names.discard("")
+        if names & have:
+            return True
+        for h in have:      # tolerate a short suffix/prefix on the in-game name
+            for n in names:
+                if len(n) >= 3 and (h.startswith(n) or h.endswith(n)) and len(h) - len(n) <= 3:
+                    return True
+        return False
+
+    def is_squad_speaker(self, name):
+        n = self.norm_party_name(name)
+        if not n:
+            return None
+        for m in self.members:
+            if n == self.norm_party_name(m.name) or n in {self.norm_party_name(a) for a in m.aliases}:
+                return m
+        return None
+
+    @staticmethod
+    def is_template(m):
+        # still an unfilled placeholder: renamed/filled sheets are real members
+        return bool(re.match(r"^slot\d+name(\s*\(off\))?$", str(m.name).strip(), re.I))
+
+    def active_members(self):
+        return [m for m in self.members if m.enabled and not self.is_template(m) and self.is_present(m)]
+
+    def find_member(self, name, include_disabled=True):
+        n = name.lower().strip()
+        for m in self.members:
+            if (include_disabled or m.enabled) and (n in m.aliases or n == os.path.splitext(os.path.basename(m.path))[0].lower()):
+                return m
+        return None
+
+    def addressed(self, text, target=None):
+        found = []
+        if target:
+            m = self.find_member(target, False)
+            if m:
+                found.append(m)
+        low = text.lower()
+        for m in self.active_members():
+            if m in found:
+                continue
+            if any(re.search(r"\b" + re.escape(a) + r"\b", low) for a in m.aliases if a):
+                found.append(m)
+        return found
+
+    def ambient_p(self, m, text, event_mult=1.0):
+        """Chance this member speaks up unprompted."""
+        if m.talk <= 0:
+            return 0.0
+        base = self.cfg["chance"] / 100.0
+        return clamp(base * (m.talk / 50.0) * m.interest_factor(text, self.cfg) * event_mult, 0.0, 0.95)
+
+    # ---- talk style
+    def style_for(self, m):
+        st = norm_style(getattr(m, "style", None)) or norm_style(m.data.get("style"))
+        return st or norm_style(self.cfg.get("style"), "fantasy")
+
+    def set_member_style(self, m, style, why):
+        if isinstance(m, Guest):
+            m.style = style
+        else:
+            m.data["style"] = style
+            m.save()
+        self.log_nudge("%s style -> %s (%s)" % (m.name, style, why))
+
+    # ---- guests
+    def gcfg(self):
+        return self.cfg["guests"]
+
+    def write_track(self):
+        try:
+            names = sorted(g.name for g in self.guests.values())
+            with open(P("bridge", "track.txt"), "w", encoding="utf-8", newline="\n") as f:
+                f.write("".join(n + "\n" for n in names))
+            self.raw_emit("track", "", "update")
+        except Exception as e:
+            log("!! could not write track.txt: %s" % e)
+
+    def find_guest_sheet(self, name):
+        n = name.lower().strip()
+        generic = None
+        for sh in self.guest_sheets:
+            if sh.generic:
+                generic = generic or sh
+                continue
+            if n in sh.names and sh.zone_ok(self.zone_name, self.zone_id):
+                return sh, False
+        return generic, True
+
+    def is_known_name(self, name):
+        n = name.lower()
+        if n == self.player.lower() or any(n == p.lower() for p in self.party):
+            return True
+        return any(n in m.aliases for m in self.members)
+
+    def active_guests(self):
+        if not self.gcfg()["enabled"]:
+            return []
+        return [g for g in self.guests.values() if g.enabled]
+
+    def add_guest(self, name, how="talk", idx=None, manual=False, quiet=False):
+        name = ascii_chat(name).strip()
+        if not name or not self.gcfg()["enabled"] or self.is_known_name(name):
+            return None
+        key = name.lower()
+        if key in self.guests:
+            g = self.guests[key]
+            g.last_touch = now()
+            if idx is not None:
+                g.idx = idx
+            return g
+        sheet, generic = self.find_guest_sheet(name)
+        if sheet is not None and not sheet.enabled:
+            return None
+        if generic and not self.gcfg()["generic_enabled"]:
+            return None
+        if sheet is None and generic:
+            return None
+        if len(self.guests) >= int(self.gcfg()["max_active"]):
+            oldest = min(self.guests.values(), key=lambda g: g.last_touch)
+            self.drop_guest(oldest.name, "limit", quiet=True)
+        g = Guest(name, sheet, generic)
+        g.idx, g.manual = idx, manual
+        self.guests[key] = g
+        self.write_track()
+        log("guest joined: %s (%s%s)" % (name, how, ", generic" if generic else ""))
+        if not quiet:
+            self.mem.add("EVENT", "%s talked with %s." % (self.player, name) if how != "manual" else "%s is nearby." % name,
+                         float(self.gcfg()["w_guest_with_player"]), False, "guest")
+        if self.gcfg()["greet_on_join"] and self.mode() != "script" and g.talk > 0 and (g.special or how == "manual" or self.rng.random() < 0.5):
+            self.guest_say(g, "%s just came to talk to you. Greet %s briefly." % (self.player, self.player), player_involved=True)
+        return g
+
+    def drop_guest(self, name, why, quiet=False):
+        g = self.guests.pop(name.lower(), None)
+        if g is None:
+            return False
+        self.write_track()
+        log("guest left: %s (%s)" % (g.name, why))
+        return True
+
+    def drop_all_guests(self, why):
+        if self.guests:
+            self.guests.clear()
+            self.write_track()
+            log("all guests left (%s)" % why)
+
+    def guest_weight(self, g, player_involved):
+        gc = self.gcfg()
+        if g.story and player_involved:
+            return self.w("w_reply_to_player"), True
+        return float(gc["w_guest_with_player"] if player_involved else gc["w_guest"]), False
+
+    def guest_say(self, g, situation, player_involved):
+        if self.mode() == "script":
+            return None
+        raw = self.llm.chat(self.build_messages(g, situation))
+        lines = self.clean_reply(g, raw)
+        if not lines:
+            return None
+        w, canon = self.guest_weight(g, player_involved)
+        for i, l in enumerate(lines):
+            self.speak(g.name, l, gap=self.cfg["reply_delay_seconds"] + (0.04 * len(l)) + (1.5 if i else 0.0), is_member=False)
+            self.mem.add(g.name, l, w, canon, "guest")
+        g.last_touch = now()
+        return lines
+
+    def addressed_guests(self, text):
+        low = text.lower()
+        return [g for g in self.active_guests() if re.search(r"\b" + re.escape(g.name.lower()) + r"\b", low)]
+
+    def guest_named_in(self, text):
+        """Names of guests (by sheet) the player mentions, even if not active yet."""
+        low = text.lower()
+        out = []
+        for sh in self.guest_sheets:
+            if sh.generic or not sh.enabled or not sh.zone_ok(self.zone_name, self.zone_id):
+                continue
+            for n in [x for x in sh.data.get("names", [])] + ([sh.data["name"]] if sh.data.get("name") else []):
+                n = str(n)
+                if re.search(r"\b" + re.escape(n.lower()) + r"\b", low):
+                    out.append(n)
+        return out
+
+    def guest_reply_to_player(self, text, targets):
+        last = None
+        for g in targets[:2]:
+            g.last_touch = now()
+            lines = self.guest_say(g, '%s says to you: "%s"' % (self.player, text), True)
+            if lines:
+                last = (g, lines[-1])
+        return last
+
+    def guest_chime(self, text, exclude=()):
+        pool = []
+        for g in self.active_guests():
+            if g in exclude or g.talk <= 0:
+                continue
+            p = clamp(self.gcfg()["chime_chance"] / 100.0 * (g.talk / 50.0) * g.interest_factor(text, self.cfg) * (1.3 if g.special else 1.0), 0, 0.9)
+            if self.rng.random() < p:
+                pool.append((g, p))
+        if pool:
+            g = self.weighted_pick(pool)
+            self.guest_say(g, 'You overheard the party talking: "%s". Add one short remark if you have something to say.' % text, False)
+
+    def on_guestdist(self, ev):
+        rng_ = float(self.gcfg()["range_yalms"])
+        for item in ev.get("list") or []:
+            name, _, d = str(item).rpartition("|")
+            g = self.guests.get(name.lower())
+            if g is None:
+                continue
+            try:
+                dist = float(d)
+            except ValueError:
+                continue
+            if dist < 0:
+                self.drop_guest(g.name, "gone")
+            else:
+                g.dist = dist
+                if dist > rng_ and not g.manual:
+                    self.drop_guest(g.name, "out of range (%.1f yalms)" % dist)
+                elif dist > rng_ * 2:
+                    self.drop_guest(g.name, "far away")
+
+    def guest_timeout_tick(self):
+        tmo = float(self.gcfg()["timeout_seconds"])
+        if tmo <= 0:
+            return
+        for g in list(self.guests.values()):
+            if g.dist is None and now() - g.last_touch > tmo:
+                self.drop_guest(g.name, "timeout")
+
+    # ---- LLM prompt
+    def era_rules(self, m):
+        c = self.cfg
+        if getattr(m, "is_guest", False):
+            return (
+                "You are %s, an NPC in Vana'diel (Final Fantasy XI, 75-level era) whom %s, an adventurer, has stopped to talk with. "
+                "You are a real person in that world. Never mention games, AI, models, prompts, servers or being a character. Reply ONLY as %s: "
+                "one or two SHORT spoken lines (each under %d characters), plain text, no quotes, no asterisks, no emoji, no stage directions, no name prefix. "
+                "Do not speak for anyone else. Do not invent new named people, places or plot events: only use what is in WORLD, STORY and NOTES. "
+                "If you truly have nothing to add, reply with exactly: ..."
+            ) % (m.name, self.player, m.name, c["max_reply_chars"])
+        return (
+            "You are %s, a member of %s's adventuring party in Vana'diel (Final Fantasy XI, 75-level era: base game, Rise of the Zilart, "
+            "Chains of Promathia, Treasures of Aht Urhgan only). You are a real person in that world. Never mention games, AI, models, prompts, "
+            "servers or being a character. Reply ONLY as %s: ONE or TWO complete sentences, each short (under %d characters), plain text, no quotes, "
+            "no asterisks, no emoji, no stage directions, no name prefix. Always finish your thought: end every sentence with . ! or ? and never "
+            "trail off or end with an ellipsis. Do not speak for anyone else. Do not invent new named people, places, "
+            "bosses or plot events: only use what is in WORLD, STORY and NOTES. Lines marked as banter are idle flavor and are never plot. "
+            "Only the people listed as PRESENT can hear you; anyone listed as away is not here. "
+            "If you truly have nothing to add, reply with exactly: ..."
+        ) % (m.name, self.player, m.name, c["max_reply_chars"])
+
+    def forever_greeting(self, kind, who):
+        """Say a member's Forever greeting line (level up / knocked out / called), tokens filled. Only for synced members."""
+        try:
+            if not self.fsync or not self.fsync.cfg.get("greetings_as_lines", True) or not self.enabled:
+                return
+            m = self.find_member(str(who or ""))
+            if not m or not m.enabled or m.talk <= 0 or self.is_template(m) or not self.is_present(m):
+                return
+            lines = (m.data.get("greetings") or {}).get(kind) or []
+            if not lines:
+                return
+            last = self.greet_last.get(m.name.lower(), 0)
+            if now() - last < 20:
+                return
+            self.greet_last[m.name.lower()] = now()
+            txt = fsync_mod.fill_tokens(self.rng.choice(lines), self.player, self.zone_name or "", str(m.data.get("job", "")).split("/")[0])
+            if txt.strip():
+                self.speak(m.name, txt.strip())
+        except Exception as e:
+            log("!! greeting failed: %s" % e)
+
+    def forever_live(self, info):
+        """Live party-list jobs/levels from the addon override the backup's levels."""
+        if not self.fsync or not isinstance(info, list):
+            return
+        changed = False
+        for e in info:
+            if not isinstance(e, dict) or not e.get("name"):
+                continue
+            d = {}
+            try:
+                if e.get("level"):
+                    d["level"] = int(e["level"])
+            except (TypeError, ValueError):
+                pass
+            if e.get("job"):
+                d["job"] = str(e["job"]) + ("/" + str(e["sjob"]) if e.get("sjob") else "")
+            if d and self.fsync.live.get(str(e["name"]).lower()) != d:
+                self.fsync.live[str(e["name"]).lower()] = d
+                changed = True
+        if changed:
+            self.forever_sync_now("party list levels")
+
+    def native_active(self):
+        return bool(self.fsync and self.fsync.native_on and self.fsync.cfg.get("respect_native_ai_chat", True))
+
+    def native_say_line(self, ev):
+        """A say-chat line spoken by a squad mate while Forever's own AI chat is on: remember it, never treat it as input."""
+        if not self.native_active() or ev.get("self") or ev.get("ch") != "say":
+            return False
+        who = str(ev.get("who", ""))
+        if not who or not self.find_member(who, True):
+            return False
+        self.native_lines.append((now(), who.lower(), ascii_chat(ev.get("text", "")).strip().lower()))
+        self.native_last = now()
+        log("(Forever AI chat) %s: %s" % (who, ev.get("text", "")))
+        return True
+
+    def native_dup(self, speaker, text):
+        if not self.native_active():
+            return False
+        win = float(self.fsync.cfg.get("native_dedupe_seconds", 25))
+        t = now()
+        self.native_lines = [x for x in self.native_lines if t - x[0] < win]
+        low = ascii_chat(text).strip().lower()
+        return any(sp == str(speaker).lower() and tx == low for _, sp, tx in self.native_lines)
+
+    def forever_root(self):
+        if self.packs is not None and getattr(self.packs, "root", None):
+            return self.packs.root
+        if packs_mod:
+            try:
+                return packs_mod.find_install_root(HOME, (self.cfg.get("packs") or {}).get("install_root", ""))
+            except Exception:
+                return None
+        return None
+
+    def forever_sync_now(self, why=""):
+        if not self.fsync:
+            return
+        try:
+            if self.fsync.sync(self.members):
+                self.flush_dirty()
+                self.members = load_members()
+                log("forever_sync: sheets refreshed%s" % (" (%s)" % why if why else ""))
+        except Exception as e:
+            log("!! forever_sync failed: %s" % e)
+
+    def forever_tick(self):
+        if not self.fsync or not self.fsync.cfg.get("enabled", True):
+            return
+        t = now()
+        if t - self.fsync.last_poll < float(self.fsync.cfg.get("poll_seconds", 15)):
+            return
+        self.fsync.last_poll = t
+        try:
+            if self.fsync.changed():
+                self.forever_sync_now("file change")
+        except Exception as e:
+            log("!! forever_sync poll failed: %s" % e)
+
+    def ambient_deferred(self):
+        return bool(self.fsync and self.fsync.defer_ambient())
+
+    def world_text(self):
+        """story/world.md with the sections of inactive content packs removed, plus lore from active packs."""
+        txt = read_text(P("story", "world.md"))
+        if packs_mod:
+            txt = packs_mod.filter_world(txt, lambda pid: bool(self.packs and self.packs.active(pid)))
+        if self.packs:
+            for extra in self.packs.lore_texts():
+                txt = txt.rstrip() + "\n" + extra + "\n"
+        return txt
+
+    def pack_runtime(self, zone_name=None, npc_name=None):
+        if not self.packs:
+            return
+        try:
+            new = self.packs.runtime_check(zone_name, npc_name)
+        except Exception as e:
+            log("!! pack runtime check failed: %s" % e)
+            return
+        if new:
+            self.apply_packs()
+            for pid in new:
+                log("content pack '%s' turned on: %s" % (pid, self.packs.packs[pid].reason))
+
+    def apply_packs(self):
+        """Re-read the things that depend on which packs are active."""
+        self.guest_sheets = load_guest_sheets()
+        self.scenes = parse_scripts()
+        if self.engine is not None:
+            try:
+                self.engine.data.apply_extra(self.packs.ws_extra() if self.packs else [])
+            except Exception as e:
+                log("!! pack weapon skills not applied: %s" % e)
+
+    def present_names(self):
+        """Display names of everyone present right now (player first), from the addon's party list."""
+        names = []
+        for p in (self.party or []):
+            n = re.sub(r"[\x00-\x1f\x7f-\xff]", "", str(p)).strip()
+            if n and n not in names:
+                names.append(n)
+        if not names:
+            names = [self.player] + [x.name for x in self.active_members()]
+        return names
+
+    def absent_members(self):
+        """v3.4: squad mates (real sheets) who are NOT in the party right now."""
+        pres = {self.norm_party_name(n) for n in self.present_names()}
+        return [x for x in self.members if x.enabled and not self.is_template(x) and not self.is_present(x)
+                and self.norm_party_name(x.name) not in pres]
+
+    def who_label(self, who):
+        sm = self.is_squad_speaker(who)
+        if sm is not None and sm in self.absent_members():
+            return "%s (away now)" % sm.name
+        return who
+
+    def presence_block(self, m):
+        pres = []
+        for n in self.present_names():
+            tag = " (you)" if self.norm_party_name(n) == self.norm_party_name(m.name) else (" (the player)" if self.norm_party_name(n) == self.norm_party_name(self.player) else "")
+            pres.append(n + tag)
+        if not any(self.norm_party_name(m.name) == self.norm_party_name(n) for n in self.present_names()):
+            pres.append(m.name + " (you)")
+        s_ = "PRESENT RIGHT NOW (the only people who can hear you): %s." % ", ".join(pres)
+        ab = [x.name for x in self.absent_members() if x is not m]
+        if ab:
+            s_ += ("\nNOT WITH THE PARTY RIGHT NOW: %s. They are away: they cannot hear you or answer. You may remember them or wish they were here, "
+                   "but never speak to them, call to them, give them orders, or say or suggest they are here." % ", ".join(ab))
+        return s_
+
+    def build_messages(self, m, situation, topics=False):
+        d = m.data
+        mc = self.cfg["memory"]
+        world = self.world_text()[: int(mc["world_chars"])]
+        recap = self.mem.recap_text()
+        notes = self.mem.notes_text()
+        important, banter = self.mem.context(self.who_label)
+        mood = mood_label(m.talk)
+        sheet = [
+            "CHARACTER: %s, %s %s, role: %s." % (m.name, d.get("race", ""), d.get("job", ""), d.get("role", "")),
+            "Personality: %s" % d.get("personality", ""),
+            "Speech style: %s" % d.get("speech_style", ""),
+            "Likes: %s. Dislikes: %s." % (", ".join(d.get("likes", [])), ", ".join(d.get("dislikes", []))),
+            m.describe_interests(),
+            "Current mood: %s (%s)." % (mood, {"silent": "says almost nothing", "quiet": "terse, few words",
+                                               "normal": "natural", "chatty": "talkative, a bit more animated"}[mood]),
+            "Example lines in this voice: " + " | ".join(d.get("voice_examples", [])[:5]),
+        ]
+        style = self.style_for(m)
+        sheet.append(STYLE_GUIDE[style])
+        sheet.append("Lines in this talk style sound like: " + " | ".join(STYLE_EXAMPLES[style]))
+        presence = self.presence_block(m)
+        canon = self.director.canon_block() if self.director else ""
+        system = self.era_rules(m) + "\n\n" + "\n".join(x for x in sheet if x.strip()) + \
+            "\n\nWORLD:\n" + world + ("\n\n" + canon if canon else "") + "\n\nSTORY SO FAR:\n" + (recap or "(the story has just begun)") + \
+            ("\n\nNOTES (canon):\n" + notes if notes else "") + "\n\n" + presence
+        loc = self.zone_name or "unknown"
+        if topics and self.director:
+            prog = self.director.progress_block()
+            if prog:
+                system += "\n\n" + prog
+            loc = self.director.zone_block(self.zone_name or "", self.weather_id, self.vtime) or loc
+        user = presence + "\n(%s is the player's character: %s)\n%s\n" % (self.player, self.player_info, ("LOCATION: " + loc) if not loc.startswith("ZONE:") else loc)
+        if important:
+            user += "RECENT (important):\n" + "\n".join(important) + "\n"
+        if banter:
+            user += "BACKGROUND BANTER (flavor only, not plot):\n" + "\n".join(banter) + "\n"
+        user += "\nNOW: %s\nReply as %s:" % (situation, m.name)
+        return [{"role": "system", "content": system}, {"role": "user", "content": user}]
+
+    # ---- v3.4: never speak to a mate who is not here
+    def absent_vocative_patterns(self):
+        pats = []
+        for x in self.absent_members():
+            names = {x.name} | {a for a in x.aliases if a and len(str(a)) >= 3}
+            for n in names:
+                e = re.escape(str(n))
+                pats.append((x.name, re.compile(
+                    r"(?:^\W*%(n)s\s*[,:!?]"
+                    r"|\b(?:and|hey|oh|ah|yo|well|so|then|no|yes|come on|look|listen|sorry|thanks|thank you|right|okay|ok)\s+%(n)s\s*[,!?:]"
+                    r"|,\s*%(n)s\s*[!?.]*\W*$"
+                    r"|\b%(n)s\s*(?:is|'s|are)\s+(?:right\s+)?(?:here|with us|beside|next to|behind|over there|nearby)\b"
+                    r"|\b%(n)s\s*,?\s+(?:you|you're|you'll|you've|your)\b)" % {"n": e}, re.I)))
+        return pats
+
+    def drop_absent_addressed(self, text):
+        """Remove sentences that speak to / treat as present an absent squad mate. Returns (text, [names hit])."""
+        pats = self.absent_vocative_patterns()
+        if not pats:
+            return text, []
+        keep, hit = [], []
+        for sent in split_sentences(text):
+            bad = [nm for nm, rx in pats if rx.search(sent)]
+            if bad:
+                hit.extend(x for x in bad if x not in hit)
+            else:
+                keep.append(sent)
+        return " ".join(keep), hit
+
+    def clean_reply(self, m, text, truncated=False):
+        if not text:
+            return []
+        text = ascii_chat(text)
+        text = re.sub(r"^(\(%s\)\s*|%s\s*[:>-]\s*)" % (re.escape(m.name), re.escape(m.name)), "", text, flags=re.I)
+        text = text.strip(" \"'*")
+        if not text or text.strip(". ") == "" or re.search(r"\b(as an ai|language model|ollama|i cannot roleplay)\b", text, re.I):
+            return []
+        text, hit = self.drop_absent_addressed(text)
+        self._tl.absent_hit = hit
+        if hit:
+            log("(dropped a sentence that spoke to %s, who is not here)" % ", ".join(sorted(set(hit))))
+        if not text.strip():
+            return []
+        text = text.replace("*", "")
+        return finalize_reply(text, int(self.cfg["max_reply_chars"]), int(self.cfg["max_reply_lines"]), truncated)
+
+    def gen_lines(self, m, situation, topics=False):
+        """Ask the model once; if it ran out of tokens or addressed an absent mate, ask once more (v3.4)."""
+        msgs = self.build_messages(m, situation, topics)
+        raw = self.llm.chat(msgs)
+        trunc = self.llm.was_truncated()
+        self._tl.absent_hit = []
+        lines = self.clean_reply(m, raw, trunc)
+        hit = list(getattr(self._tl, "absent_hit", []) or [])
+        if hit or (not lines and trunc and raw):
+            extra = ""
+            npred = None
+            if hit:
+                extra += " Reminder: %s is NOT here right now. Do not speak to them or treat them as present." % " and ".join(sorted(set(hit)))
+            if not lines and trunc:
+                extra += " Answer in ONE short complete sentence."
+                npred = int(self.cfg["ollama"]["num_predict"]) * 2
+            msgs2 = self.build_messages(m, situation + extra, topics)
+            raw2 = self.llm.chat(msgs2, num_predict=npred)
+            trunc2 = self.llm.was_truncated()
+            self._tl.absent_hit = []
+            lines2 = self.clean_reply(m, raw2, trunc2)
+            lines = lines2 or lines
+        return lines or None
+
+    def native_answered_since(self, t):
+        return self.native_active() and self.native_last >= t
+
+    def ai_reply(self, m, situation, weight, player_flag, trigger_text="", speak=True, topics=False):
+        lines = self.gen_lines(m, situation, topics)
+        if not lines:
+            return None
+        if not speak:
+            return lines
+        for i, l in enumerate(lines):
+            self.speak(m.name, l, gap=self.cfg["reply_delay_seconds"] + (0.04 * len(l)) + (1.5 if i else 0.0))
+            self.mem.add(m.name, l, weight, player_flag, "squad")
+        return lines
+
+    # ---- weights
+    def w(self, key):
+        return float(self.cfg["memory"][key])
+
+    # ---- nudges (player-involved only)
+    def nudge(self, text, weight, addressed=()):
+        icfg = self.cfg["interest"]
+        if weight < icfg["nudge_min_weight"]:
+            return
+        self.ls_nudge(text, weight)
+        for m in self.active_members():
+            for it in m.matches(text):
+                lim_hi = min(1.0, it["base"] + icfg["max_drift"])
+                new = min(lim_hi, it["weight"] + icfg["nudge_step"])
+                if new > it["weight"] + 1e-9:
+                    self.log_nudge("%s interest '%s' %.2f -> %.2f (player-involved: \"%s\")" % (
+                        m.name, it["topic"], it["weight"], new, text[:60]))
+                    it["weight"] = new
+                    m.dirty = True
+            if m in addressed and m.talk < 100:
+                new = min(m.talk_base + icfg["talk_max_drift"], m.talk + icfg["talk_nudge"])
+                if new > m.talk:
+                    self.log_nudge("%s talkativeness %d -> %d (player addressed them)" % (m.name, m.talk, new))
+                    m.talk = int(new)
+                    m.dirty = True
+
+    def ls_nudge(self, text, weight):
+        if self.ls:
+            self.ls.nudge(text, weight)
+
+    def log_nudge(self, msg):
+        append_text(P("story", "nudge_log.md"), "- %s %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), msg))
+        log("~ nudge: " + msg)
+
+    def flush_dirty(self):
+        if self.ls:
+            self.ls.flush()
+        for m in self.members:
+            if m.dirty:
+                try:
+                    m.save()
+                except Exception as e:
+                    log("!! could not save %s: %s" % (m.path, e))
+
+    # ---- scenes
+    def scene_blocked(self, sc_):
+        have = set()
+        for m in self.active_members():
+            have.update(m.aliases)
+        return any(n not in have for n in sc_.needs)
+
+    def find_scenes(self, kind, text, auto=True):
+        out = []
+        for sc_ in self.scenes.values():
+            for k, arg in sc_.triggers:
+                if k != kind:
+                    continue
+                low, a = text.lower(), arg.lower()
+                ok = False
+                if kind == "zone":
+                    ok = a == low or (a.isdigit() and str(self.zone_id) == a)
+                elif kind in ("defeat", "item", "say"):
+                    ok = bool(a) and a in low
+                elif kind == "level":
+                    ok = a.rstrip("+").isdigit() and int(a.rstrip("+")) == int(text)
+                elif kind == "start":
+                    ok = True
+                if ok:
+                    out.append(sc_)
+                    break
+        return out
+
+    def can_play(self, sc_, manual=False):
+        if manual:
+            return True
+        if sc_.once and sc_.name in self.state["played_once"]:
+            return False
+        if now() - sc_.last_played < sc_.cooldown:
+            return False
+        if self.scene_blocked(sc_):
+            return False
+        return self.rng.random() * 100 < sc_.chance
+
+    def play_scene(self, sc_, manual=False):
+        sc_.last_played = now()
+        if sc_.once and sc_.name not in self.state["played_once"]:
+            self.state["played_once"].append(sc_.name)
+            save_state(self.state)
+        log("# scene: %s (%s)" % (sc_.name, sc_.title))
+        gap = self.cfg["scene_line_gap_seconds"]
+        self.speech_end = max(now(), self.speech_end, self.scene_end)
+        member_names = {m.name.lower(): m for m in self.active_members()}
+        for a in [m for m in self.active_members()]:
+            for al in a.aliases:
+                member_names.setdefault(al, a)
+        first = True
+        for step in sc_.steps:
+            kind = step[0]
+            if kind == "wait":
+                self.speech_end += float(step[1]) * self.cfg["delay_scale"]
+            elif kind == "narr":
+                t = max(now(), self.speech_end) + (0 if first else gap * self.cfg["delay_scale"])
+                self.speech_end = t
+                self.schedule_at(t, lambda txt=step[1]: self.raw_emit("narr", "", txt))
+                self.mem.add("Narration", step[1], self.w("w_script_line"), True, "scene")
+                if self.director:
+                    self.director.add_beat(step[1])
+                first = False
+            elif kind == "say":
+                spk, text = step[1], step[2]
+                mem_ = member_names.get(spk.lower())
+                t = max(now(), self.speech_end) + (0 if first else gap * self.cfg["delay_scale"])
+                self.speech_end = t
+                absent = self.is_squad_speaker(spk) if mem_ is None else None
+                if absent is not None:
+                    log("(scene line skipped: %s is not summoned or not enabled)" % absent.name)
+                elif mem_ is not None:
+                    self.schedule_at(t, lambda n=mem_.name, x=text: self.raw_emit("party", n, x))
+                    self.mem.add(mem_.name, text, self.w("w_script_line"), True, "scene")
+                    if self.director:
+                        self.director.add_beat("%s: %s" % (mem_.name, text))
+                else:
+                    self.schedule_at(t, lambda n=spk, x=text: self.raw_emit("say", n, x))
+                    self.mem.add(spk, text, self.w("w_script_line"), True, "scene")
+                first = False
+            elif kind == "act":
+                t = max(now(), self.speech_end)
+                self.schedule_at(t, lambda toks=step[1]: self.run_action(toks))
+        self.scene_end = self.speech_end + self.cfg["scene_quiet_seconds"] * self.cfg["delay_scale"]
+
+    # wait steps are parsed as actions; convert here
+    def schedule_at(self, t, fn):
+        with self.sched_cv:
+            self.sched_seq += 1
+            heapq.heappush(self.sched, (t, self.sched_seq, fn))
+            self.sched_cv.notify()
+
+    def run_action(self, toks):
+        try:
+            verb = toks[0].lower()
+            if verb == "set_style":
+                if len(toks) == 2:
+                    st = norm_style(toks[1])
+                    if st:
+                        self.cfg["style"] = st
+                        self.save_cfg_key("style", st)
+                        self.log_nudge("global style -> %s (script)" % st)
+                elif len(toks) >= 3:
+                    m = self.find_member(toks[1]) or self.guests.get(toks[1].lower())
+                    st = norm_style(toks[2])
+                    if m and st:
+                        self.set_member_style(m, st, "script")
+            elif verb == "note":
+                self.mem.add_note(" ".join(toks[1:]))
+            elif verb in ("set_talkativeness", "mood"):
+                m = self.find_member(toks[1])
+                lvl = parse_level(toks[2])
+                if m and lvl is not None:
+                    self.set_talk(m, lvl, "scene")
+            elif verb == "add_interest":
+                m = self.find_member(toks[1])
+                kws = toks[4].split(",") if len(toks) > 4 else None
+                if m:
+                    m.set_interest(toks[2], self.parse_weight(toks[3]), kws)
+                    self.log_nudge("%s interest '%s' set to %.2f (script)" % (m.name, toks[2], self.parse_weight(toks[3])))
+                    m.save()
+            elif verb == "set_interest_weight":
+                m = self.find_member(toks[1])
+                if m:
+                    it = m.set_interest(toks[2], self.parse_weight(toks[3]))
+                    self.log_nudge("%s interest '%s' set to %.2f (script)" % (m.name, toks[2], it["weight"]))
+                    m.save()
+            else:
+                log("!! unknown scene action @%s" % verb)
+        except Exception as e:
+            log("!! scene action failed %s: %s" % (toks, e))
+
+    @staticmethod
+    def parse_weight(x):
+        v = float(x)
+        return clamp(v / 100.0 if v > 1.0 else v, 0.0, 1.0)
+
+    def set_talk(self, m, lvl, why):
+        old = m.talk
+        m.talk = lvl
+        m.talk_base = lvl
+        m.data.pop("talkativeness_base", None)
+        m.save()
+        self.log_nudge("%s talkativeness %d -> %d (%s)" % (m.name, old, lvl, why))
+
+    # ---- main event handlers
+    def mode(self):
+        return self.cfg["mode"]
+
+    def ai_allowed(self):
+        return self.mode() in ("ai", "mixed") and now() >= self.scene_end
+
+    def handle(self, ev):
+        t = ev.get("t")
+        if not self.enabled and t not in ("cmd", "hello", "unload"):
+            return
+        if t == "chat":
+            self.on_chat(ev)
+        elif t == "hello":
+            self.player = ev.get("player") or self.player
+            job, lvl = ev.get("job", ""), ev.get("level", 0)
+            if job or lvl:
+                self.player_info = "%s Lv%s" % (job, lvl)
+                self.player_job = str(job or "")
+                self.player_level = int(lvl or 0)
+            if isinstance(ev.get("party"), list):
+                self.party = ev.get("party")
+                self.party_seen = True
+            self.zone_id = ev.get("id")
+            self.zone_name = ev.get("name") or ZONES.get(self.zone_id, "") or ""
+            log("hello: player=%s %s zone=%s party=%s" % (self.player, self.player_info, self.zone_name, self.party))
+            self.pack_runtime(zone_name=self.zone_name)
+            self.forever_live(ev.get("info"))
+            self.say_sys("Tale keeper connected (%s mode, model %s). /sc help for commands." % (self.mode(), self.cfg["ollama"]["model"]))
+            for sc_ in self.find_scenes("start", ""):
+                if self.mode() != "ai" and self.can_play(sc_):
+                    self.play_scene(sc_)
+        elif t == "npc":
+            self.pack_runtime(npc_name=ev.get("name", ""))
+            self.add_guest(ev.get("name", ""), how=ev.get("how", "talk"), idx=ev.get("idx"))
+        elif t == "guestdist":
+            self.on_guestdist(ev)
+        elif t == "npcsay":
+            who = (ev.get("who") or "").strip()
+            txt = ascii_chat(ev.get("text", ""))
+            if txt:
+                g = self.guests.get(who.lower()) if who else None
+                self.mem.add(who or "NPC", txt, float(self.gcfg()["w_guest"]) if g else float(self.cfg["memory"]["w_unknown_speaker"]), False, "npc")
+                if g:
+                    g.last_touch = now()
+        elif t == "party":
+            new_party = ev.get("party") or []
+            changed = new_party != self.party or not self.party_seen
+            self.party_seen = True
+            self.party = new_party
+            if changed and self.presence_required():
+                log("party: %s | summoned squad: %s" % (new_party, ", ".join(m.name for m in self.active_members()) or "none"))
+            self.forever_live(ev.get("info"))
+            self.forever_sync_now("party list")
+        elif t == "zone":
+            self.zone_id = ev.get("id")
+            self.zone_name = ev.get("name") or ZONES.get(self.zone_id, "") or "zone %s" % self.zone_id
+            if isinstance(ev.get("party"), list):
+                self.party = ev.get("party")
+                self.party_seen = True
+            self.drop_all_guests("zone change")
+            log("zone: %s (id %s)" % (self.zone_name, self.zone_id))
+            self.pack_runtime(zone_name=self.zone_name)
+            self.on_event("zone", "%s and the party arrive in %s." % (self.player, self.zone_name), self.zone_name, True)
+        elif t == "defeat":
+            actor, mob = ev.get("actor", "?"), ev.get("mob", "?")
+            if self.ls:
+                self.ls.note_combat("engaged", hold=2)      # fight just ended: the LS cooldown starts now
+                self.ls.on_defeat(actor, mob, nm=(ev.get("how") == "nm"))
+            self.on_event("defeat", "%s defeated the %s." % (actor, mob), mob, True)
+        elif t == "level":
+            who, lvl = ev.get("who", "?"), int(ev.get("level", 0))
+            key = (who.lower(), lvl)
+            if now() - self.lvl_seen.get(key, 0) < 10:
+                return
+            self.lvl_seen[key] = now()
+            mine = who.lower() == self.player.lower()
+            if mine:
+                self.player_level = lvl
+            if self.ls:
+                self.ls.on_level(who, lvl)
+            self.on_event("level", "%s reached level %d!" % (who, lvl), str(lvl), mine, level=lvl if mine else None,
+                          weight=self.w("w_player_event") if mine else 0.5)
+            self.forever_greeting("level", who)
+        elif t == "ko":
+            if self.ls:
+                self.ls.note_combat("engaged", hold=2)
+            self.on_event("ko", "%s fell in battle!" % ev.get("who", "?"), "ko", True)
+            self.forever_greeting("ko", ev.get("who", ""))
+        elif t == "item":
+            self.on_event("item", "%s obtained %s." % (ev.get("who", "?"), ev.get("item", "?")), ev.get("item", ""), True)
+        elif t == "act":
+            if self.ls:
+                self.ls.note_combat("engaged")       # a weapon skill = a fight
+            if self.engine:
+                self.engine.on_action(ev)
+        elif t == "tp":
+            if self.ls and int(ev.get("tp", 0) or 0) > 0:
+                self.ls.note_combat("engaged")
+            if self.engine:
+                self.engine.on_tp(ev.get("who", ""), int(ev.get("tp", 0) or 0))
+        elif t == "emote":
+            self.on_emote(ev)
+        elif t == "qlog":
+            if self.story_log is not None:
+                try:
+                    if self.story_log.ingest(int(ev.get("ptype", -1)), str(ev.get("hex", ""))):
+                        log("talekeeper: " + self.story_log.summary())
+                except Exception as e:
+                    log("!! story log packet ignored (%s)" % e)
+        elif t == "weather":
+            try:
+                self.weather_id = int(ev.get("id"))
+                self.vtime = int(ev.get("tp")) if ev.get("tp") is not None else self.vtime
+            except (TypeError, ValueError):
+                pass
+        elif t == "combat":
+            self.in_fight = ev.get("state") != "idle"
+            if self.ls:
+                self.ls.note_combat("idle" if ev.get("state") == "idle" else "engaged")
+        elif t == "sc":
+            if self.engine and self.engine.on_text_sc(ev.get("name", "")):
+                return
+            self.on_event("sc", "The party closed a skillchain: %s." % ev.get("name", "?"), ev.get("name", ""), True)
+        elif t == "cmd":
+            self.on_command((ev.get("line") or "").strip(), ev)
+        elif t == "unload":
+            log("addon unloaded (game closed or /addon unload)")
+            self.flush_dirty()
+
+    def touch_player(self):
+        self.last_player_t = now()
+        self.last_idle = now()
+
+    def ignored_native(self, ev):
+        pats = self.cfg.get("native_squad_ignore") or []
+        if not pats:
+            return False
+        text = ascii_chat(ev.get("text", ""))
+        who = ev.get("who", "")
+        full = "(%s) %s" % (who, text)
+        for p in pats:
+            try:
+                if re.search(p, text, re.I) or re.search(p, full, re.I):
+                    return True
+            except re.error as e:
+                log("!! bad native_squad_ignore pattern %r: %s" % (p, e))
+        return False
+
+    def on_chat(self, ev):
+        if ev.get("ch") == "ls" and self.ls and self.ls.cfg().get("hook_real_ls"):
+            # optional: a REAL /l line you type is treated as chat to the fake LS (never to the squad)
+            if ev.get("self") and ev.get("text"):
+                self.ls.player_says(ev.get("text", ""))
+            return
+        if self.ignored_native(ev):
+            log("(ignored native squad line) %s: %s" % (ev.get("who", "?"), ev.get("text", "")))
+            return
+        if self.native_say_line(ev):
+            return
+        if not ev.get("self"):
+            who = ev.get("who", "?")
+            m = self.find_member(who, False)
+            if m:   # server-side squad line: context only, never a player-involved line
+                self.mem.add(m.name, ev.get("text", ""), self.w("w_ambient"), False, "squad_server")
+            elif who and who != "?":
+                # unknown speaker (a guest, an NPC, another player): flavor only, never canon
+                g = self.guests.get(who.lower())
+                self.mem.add(who, ev.get("text", ""), float(self.gcfg()["w_guest"]) if g else float(self.cfg["memory"]["w_unknown_speaker"]), False, "other")
+            return
+        txt0 = ascii_chat(ev.get("text", ""))
+        if txt0.startswith("!") or txt0.startswith("/"):
+            log("(command ignored) %s" % txt0)
+            return
+        self.player_says(txt0, ev.get("target"), broadcast=False, channel=ev.get("ch"))
+
+    def player_says(self, text, target=None, broadcast=False, channel=None):
+        text = ascii_chat(text)
+        if not text:
+            return
+        self.touch_player()
+        wsp = self.w("w_player_spoke")
+        self.mem.add(self.player, text, wsp, True, "player")
+        log("%s: %s" % (self.player, text))
+        addressed = self.addressed(text, target)
+        implicit = None
+        group = self.is_group_message(text, broadcast, addressed)
+        guest_named = (not addressed) and bool(self.addressed_guests(text) or (not target and self.guest_named_in(text)))
+        if not group and not addressed and not broadcast and not guest_named:
+            implicit = self.implicit_address(text, channel)
+            if implicit:
+                addressed = implicit[0]
+        self.nudge(text, wsp, addressed)
+        if addressed and self.mode() == "script":
+            self.forever_greeting("called", addressed[0].name)
+
+        # scripts: keyword triggers
+        if self.mode() in ("script", "mixed"):
+            played = False
+            for sc_ in self.find_scenes("say", text):
+                if self.can_play(sc_):
+                    self.play_scene(sc_)
+                    played = True
+            if played:
+                return
+        if self.mode() == "script":
+            return
+
+        # guests: addressing an NPC by name in say/tell brings it in (if it has a sheet) and it answers
+        if not addressed:
+            gts = self.addressed_guests(text)
+            if not gts and not target:
+                for n in self.guest_named_in(text):
+                    g = self.add_guest(n, how="name", quiet=True)
+                    if g:
+                        gts.append(g)
+            elif target and not gts:
+                g = self.guests.get(str(target).lower())
+                if g:
+                    gts = [g]
+            if gts:
+                self.guest_reply_to_player(text, gts)
+                return
+        if not (addressed or broadcast or group) and now() < self.scene_end:
+            return          # let a scripted scene breathe; but anything aimed at the squad always gets an answer
+        if group:
+            self.run_group_chain(text, addressed)
+            if self.active_guests() and self.mode() != "script":
+                self.guest_chime(text)
+            return
+
+        cands = [m for m in self.active_members()]
+        if not cands:
+            self.say_sys("No enabled squad members. Edit squad\\kade.json (enabled: true) and /sc reload.")
+            return
+        is_broadcast = broadcast or bool(BROADCAST_WORDS.search(text))
+        responders = []
+        if addressed:
+            responders = addressed[:2]
+            self.conv_partner, self.conv_partner_t = responders[0], now()
+        elif self.ambient_deferred() and not (broadcast or bool(BROADCAST_WORDS.search(text))):
+            return          # unaddressed party chatter: leave it to Forever's own AI chat
+        else:
+            if not broadcast and now() - self.last_ambient < self.cfg["ambient_cooldown_seconds"]:
+                return
+            pool = [(m, self.ambient_p(m, text)) for m in cands if m.talk > 0]
+            if is_broadcast:
+                # spoken to everyone: somebody (not a silent member) answers; talkative/interested ones are likelier
+                pool = [(m, m.interest_factor(text, self.cfg) * m.talk / 100.0 + 0.05) for m in cands if m.talk > 0]
+                if pool:
+                    responders = [self.weighted_pick(pool)]
+            else:
+                passed = [(m, p) for m, p in pool if self.rng.random() < p]
+                if passed:
+                    responders = [self.weighted_pick(passed)]
+        if not responders:
+            return
+        self.last_ambient = now()
+        last_line, last_m = None, None
+        t_said = now()
+        for m in responders:
+            lines = self.ai_reply(m, '%s says to the party: "%s"' % (self.player, text), self.w("w_reply_to_player"), True, text, speak=False)
+            if lines and self.native_answered_since(t_said):
+                log("(Forever's AI chat already answered; not repeating)")
+                lines = None
+            if lines:
+                for i, l in enumerate(lines):
+                    self.speak(m.name, l, gap=self.cfg["reply_delay_seconds"] + (0.04 * len(l)) + (1.5 if i else 0.0))
+                    self.mem.add(m.name, l, self.w("w_reply_to_player"), True, "squad")
+            if lines:
+                last_line, last_m = lines[-1], m
+        if last_line:
+            self.chimes(last_m, last_line, self.w("w_reply_to_player"), text)
+        if self.active_guests() and self.mode() != "script":
+            self.guest_chime(text)
+
+
+    # ---- v3.3 emote reactions
+    def ecfg(self):
+        e = self.cfg.get("emotes")
+        return e if isinstance(e, dict) else {}
+
+    def icfg(self):
+        e = self.cfg.get("implicit_address")
+        return e if isinstance(e, dict) else {}
+
+    def summoned_mates(self):
+        return [m for m in self.active_members()]
+
+    def mate_by_name(self, name, pool=None):
+        """Match an in-game name (colour bytes, case, short suffix) to a squad sheet."""
+        n = self.norm_party_name(name)
+        if not n:
+            return None
+        for m in (self.members if pool is None else pool):
+            names = {self.norm_party_name(m.name)} | {self.norm_party_name(a) for a in m.aliases}
+            names.discard("")
+            if n in names:
+                return m
+            for x in names:
+                if len(x) >= 3 and (n.startswith(x) or n.endswith(x)) and len(n) - len(x) <= 3:
+                    return m
+        return None
+
+    def parse_emote(self, text, player=None):
+        """'You waves to Kade.' -> ('wave', 'Kade', False); 'You waves.' -> ('wave', None, False);
+        custom /em 'You grins at Kade' -> ('custom', 'Kade' or None, True). Returns (verb, target_text, custom) or None."""
+        text = ascii_chat(text)
+        player = player or self.player
+        mm = re.match(r"^(\S+)\s+(.+)$", text)
+        if not mm or self.norm_party_name(mm.group(1)) != self.norm_party_name(player):
+            return None
+        rest = mm.group(2).strip()
+        low = rest.lower()
+        best = None
+        for verb, info in EMOTES.items():
+            for ph in info["phrases"]:
+                if low == ph or low.startswith(ph + " ") or low.startswith(ph + ".") or low.startswith(ph + "!") or low.startswith(ph + ","):
+                    if best is None or len(ph) > best[1]:
+                        best = (verb, len(ph))
+        if best:
+            verb, n = best
+            tail = rest[n:].strip().rstrip(".!").strip()
+            tgt = None
+            tm = re.match(r"^(?:to|at|toward|towards|for|with|on)\s+(?:the\s+)?(.+)$", tail, re.I)
+            if tm:
+                tgt = tm.group(1).strip()
+            elif tail:
+                tgt = tail
+            if tgt:
+                named = self.mate_named_in(tgt)
+                if named:
+                    tgt = named.name
+                else:
+                    tgt = tgt.split()[0] if tgt.split() else tgt
+            return verb, tgt, False
+        # custom /em text: a mate named in it is the target
+        named = self.mate_named_in(rest)
+        return "custom", (named.name if named else None), True
+
+    def mate_named_in(self, text):
+        for m in self.members:
+            if self.is_template(m):
+                continue
+            for a in [m.name] + list(m.aliases):
+                if a and len(str(a)) >= 3 and re.search(r"\b" + re.escape(str(a)) + r"\b", text, re.I):
+                    return m
+        return None
+
+    def on_emote(self, ev):
+        ec = self.ecfg()
+        if not ec.get("enabled", True) or not self.enabled:
+            return
+        text = ascii_chat(re.sub(r"\x7f.", "", ev.get("text", "")))
+        parsed = self.parse_emote(text)
+        if not parsed:
+            return
+        verb, tgt_text, custom = parsed
+        summoned = self.summoned_mates()
+        if not summoned:
+            log("(emote: no summoned squad mate) %s" % text)
+            return
+        target, why = None, ""
+        if tgt_text:
+            target = self.mate_by_name(tgt_text, summoned)
+            if target is None:
+                log("(emote aimed at %s, not a summoned squad mate) %s" % (tgt_text, text))
+                return
+            why = "named in text"
+        else:
+            ct = ev.get("target")
+            if ct and self.norm_party_name(ct) != self.norm_party_name(self.player):
+                target = self.mate_by_name(ct, summoned)
+                if target is None and self.mate_by_name(ct) is not None:
+                    log("(emote target %s is a squad mate but not summoned)" % ct)
+                    return
+                why = "current target"
+            if target is None:
+                if len(summoned) == 1:
+                    target, why = summoned[0], "only summoned mate"
+                else:
+                    pool = [(m, max(m.talk, 1)) for m in summoned]
+                    target, why = self.weighted_pick(pool), "party-wide"
+        if self.is_template(target) or not self.is_present(target):
+            return
+        cd = float(ec.get("cooldown_seconds", 8))
+        if now() - self.emote_last.get(target.name, 0) < cd and not ev.get("test"):
+            log("(emote cooldown: %s) %s" % (target.name, text))
+            return
+        self.emote_last[target.name] = now()
+        self.touch_player()
+        self.mem.add(self.player, text, self.w("w_player_spoke"), True, "player_emote")
+        log("emote: %s -> %s (%s, %s)" % (text, target.name, verb, why))
+        self.conv_partner, self.conv_partner_t = target, now()
+        info = EMOTES.get(verb, EMOTES["custom"])
+        fighting = bool(self.in_fight)
+        style = str(ec.get("reply_style", "both")).lower()
+        if style not in ("text", "emote", "both"):
+            style = "both"
+        canned = self.emote_canned(target, verb)
+        lines = None
+        if style in ("text", "both") and not fighting and self.ai_allowed():
+            directed = "at you" if (tgt_text or why in ("current target", "only summoned mate")) else "toward the party"
+            if custom:
+                situation = '[%s] (%s does this custom emote %s.) React naturally to what they did, in one short line in character.' % (
+                    text, self.player, directed)
+            else:
+                situation = '[%s %s %s] %s. Reply with one short line in character.' % (self.player, info["does"], directed, info["tone"])
+            lines = self.ai_reply(target, situation, self.w("w_reply_to_player"), True, text, speak=False)
+        spoke = False
+        if style in ("text", "both"):
+            use = lines or [canned]
+            for i, l in enumerate(use[:1] if fighting else use):
+                self.speak(target.name, l, gap=self.cfg["reply_delay_seconds"] + (1.5 if i else 0.0))
+                self.mem.add(target.name, l, self.w("w_reply_to_player"), True, "squad")
+            spoke = True
+        want_emote = style == "emote" or (style == "both" and not fighting and self.rng.random() * 100 < float(ec.get("emote_line_chance", 60)))
+        if want_emote:
+            el = "%s %s" % (target.name, info["back"])
+            self.schedule(0.6 if spoke else self.cfg["reply_delay_seconds"], lambda el=el, nm=target.name: self.raw_emit("emote", nm, el))
+            self.mem.add(target.name, el, self.w("w_ambient"), True, "squad_emote")
+
+    def emote_canned(self, m, verb):
+        info = EMOTES.get(verb, EMOTES["custom"])
+        custom = (m.data.get("emote_replies") or {}) if isinstance(m.data.get("emote_replies"), dict) else {}
+        opts = custom.get(verb) or info["canned"]
+        if isinstance(opts, str):
+            opts = [opts]
+        line = self.rng.choice(list(opts))
+        return line.replace("{player}", self.player)
+
+    # ---- v3.3 implicit addressing
+    def implicit_address(self, text, channel):
+        ic = self.icfg()
+        if not ic.get("enabled", True):
+            return None
+        if channel not in (None, "party", "say"):
+            return None
+        t = text.strip()
+        if t.startswith("!") or t.startswith("/"):
+            return None
+        mates = self.summoned_mates()
+        if not mates:
+            return None
+        # follow-up to the mate you just talked to
+        cp = self.conv_partner
+        if cp is not None and cp in mates and now() - self.conv_partner_t <= float(ic.get("followup_seconds", 45)):
+            return ([cp], "follow-up")
+        if len(mates) == 1:
+            return ([mates[0]], "only mate")
+        if self.is_conversational(t):
+            pool = [(m, max(m.talk, 1) * m.interest_factor(t, self.cfg)) for m in mates if m.talk > 0] or [(m, 1) for m in mates]
+            first = self.weighted_pick(pool)
+            picks = [first]
+            rest = [(m, p) for m, p in pool if m is not first]
+            if rest and self.rng.random() * 100 < float(ic.get("group_second_reply_chance", 40)):
+                picks.append(self.weighted_pick(rest))
+            return (picks, "group")
+        return None
+
+    @staticmethod
+    def is_conversational(text):
+        low = text.lower().strip()
+        if "?" in low:
+            return True
+        if BROADCAST_WORDS.search(low) or re.search(r"\b(you guys|you two|folks|friends|all|y'all|team)\b", low):
+            return True
+        return bool(re.match(r"^(hey|hi|hello|yo|hiya|howdy|greetings|good (morning|evening|afternoon|day)|morning|evening|sup|what's up|whats up|well met|thanks|thank you|thx|sorry|ok|okay|ready)\b", low))
+
+    def cmd_emotes(self, rest):
+        ec = self.cfg.setdefault("emotes", dict(DEFAULT_CONFIG["emotes"]))
+        v = rest.strip().lower()
+        if v in ("on", "off"):
+            ec["enabled"] = v == "on"
+            self.save_cfg_key("emotes", ec)
+            self.say_sys("Emote reactions %s." % ("ON" if v == "on" else "OFF"))
+        elif v == "test":
+            mates = self.summoned_mates()
+            who = mates[0].name if mates else "Kade"
+            self.say_sys("Emote test: pretending you waved to %s." % who)
+            self.on_emote({"text": "%s waves to %s." % (self.player, who), "test": True})
+        else:
+            self.say_sys("Emote reactions: %s | style %s | cooldown %ss. Use /sc emotes on | off | test" % (
+                "ON" if ec.get("enabled", True) else "OFF", ec.get("reply_style", "both"), ec.get("cooldown_seconds", 8)))
+
+    # ---- v3.4: group addressing and the tale keeper's answer chain
+    def group_chain_on(self):
+        gc = self.cfg.get("group_chain")
+        return bool(tk_mod and isinstance(gc, dict) and gc.get("enabled", True))
+
+    def followup_active(self):
+        ic = self.icfg()
+        cp = self.conv_partner
+        return cp is not None and cp in self.active_members() and now() - self.conv_partner_t <= float(ic.get("followup_seconds", 45))
+
+    def is_group_message(self, text, broadcast, addressed):
+        """Group words always win over the follow-up partner rule and the single-mate rule."""
+        if not self.group_chain_on():
+            return False
+        mates = self.active_members()
+        if not mates:
+            return False
+        t = (text or "").strip()
+        if t.startswith("!") or t.startswith("/"):
+            return False
+        if broadcast or tk_mod.is_group_address(t):
+            return True
+        if len(mates) >= 2 and not addressed and not self.followup_active() and tk_mod.is_bare_greeting(t):
+            return True        # a party-wide "good morning" / "hello"
+        return False
+
+    def run_group_chain(self, text, named=()):
+        present = self.active_members()
+        if not present:
+            return
+        battle = bool(self.in_fight)
+        chain, extra = tk_mod.plan_chain(present, text, self.rng, self.cfg, battle, list(named or []))
+        if not chain:
+            return
+        gc = self.cfg.get("group_chain", {})
+        order = list(chain) + ([chain[0]] if extra else [])
+        log("talekeeper: group chain -> [%s]%s" % (", ".join(m.name for m in chain), (" +1 extra (%s answers back)" % chain[0].name) if extra else ""))
+        self.conv_partner = None
+        prior = []
+        t_said = now()
+        lo, hi = float(gc.get("gap_min_seconds", 1.5)), float(gc.get("gap_max_seconds", 4.0))
+        for i, m in enumerate(order):
+            is_extra = extra and i == len(order) - 1
+            if i == 0:
+                sit = '%s says to the whole party: "%s" You answer first.' % (self.player, text)
+            elif is_extra:
+                sit = ('%s said to the whole party: "%s" Earlier: %s Now answer %s directly in one short line, as a back-and-forth.' % (
+                    self.player, text, " ".join('%s said: "%s"' % (n, l) for n, l in prior), prior[-1][0]))
+            else:
+                sit = ('%s said to the whole party: "%s" So far: %s It is your turn: give your own answer, and where it feels natural react to, '
+                       'add to, or gently tease what was just said. Do not repeat it.' % (
+                           self.player, text, " ".join('%s said: "%s"' % (n, l) for n, l in prior)))
+            lines = self.gen_lines(m, sit)
+            if i == 0 and lines and self.native_answered_since(t_said):
+                log("(Forever's AI chat already answered; not repeating)")
+                lines = None
+            if not lines:
+                continue
+            for j, l in enumerate(lines):
+                gap = (self.cfg["reply_delay_seconds"] + 0.04 * len(l)) if (i == 0 and j == 0) else (self.rng.uniform(lo, hi) if j == 0 else 1.5)
+                self.speak(m.name, l, gap=gap)
+                self.mem.add(m.name, l, self.w("w_reply_to_player"), True, "squad")
+            prior.append((m.name, " ".join(lines)))
+
+    def weighted_pick(self, pool):
+        tot = sum(max(p, 0.0001) for _, p in pool)
+        r = self.rng.random() * tot
+        acc = 0.0
+        for m, p in pool:
+            acc += max(p, 0.0001)
+            if r <= acc:
+                return m
+        return pool[-1][0]
+
+    def chimes(self, first, line, parent_w, topic_text):
+        n = 0
+        if self.ambient_deferred():
+            return
+        others = [m for m in self.active_members() if m is not first and m.talk > 0]
+        self.rng.shuffle(others)
+        for m in others:
+            if n >= int(self.cfg["max_chimes"]):
+                break
+            p = clamp(self.cfg["chime_chance"] / 100.0 * (m.talk / 50.0) * m.interest_factor(topic_text + " " + line, self.cfg), 0, 0.9)
+            if self.rng.random() < p:
+                w = max(self.w("w_ambient"), parent_w * self.w("chain_decay"))
+                lines = self.ai_reply(m, '%s just said: "%s". Add a very short reaction or reply to %s.' % (first.name, line, first.name),
+                                      w, False)
+                if lines:
+                    n += 1
+
+    def on_event(self, kind, desc, key_text, player_involved, level=None, weight=None):
+        self.touch_player() if player_involved else None
+        w = self.w("w_player_event") if weight is None else weight
+        self.mem.add("EVENT", desc, w, player_involved, "event")
+        log("event: " + desc)
+        self.nudge(desc + " " + key_text, w if player_involved else 0.0)
+
+        if self.mode() in ("script", "mixed"):
+            played = False
+            sk = {"zone": "zone", "defeat": "defeat", "level": "level", "item": "item"}.get(kind)
+            if sk and not (sk == "level" and level is None):
+                arg = str(level) if sk == "level" else key_text
+                for sc_ in self.find_scenes(sk, arg):
+                    if self.can_play(sc_):
+                        self.play_scene(sc_)
+                        played = True
+            if played:
+                return
+        if not self.ai_allowed():
+            return
+        if self.ambient_deferred():
+            return
+        if now() - self.last_ambient < self.cfg["ambient_cooldown_seconds"]:
+            return
+        mult = float(self.cfg["event_chance"].get(kind, 1.0))
+        pool = [(m, self.ambient_p(m, desc + " " + key_text, mult)) for m in self.active_members()]
+        passed = [(m, p) for m, p in pool if p > 0 and self.rng.random() < p]
+        if not passed:
+            return
+        m = self.weighted_pick(passed)
+        self.last_ambient = now()
+        hint = ""
+        if kind == "zone":
+            src, hint = self.director_topic(m, force=None)
+        lines = self.ai_reply(m, "Event just happened: %s React in character, briefly. %s" % (desc, hint), self.w("w_reaction"), True, topics=(kind == "zone"))
+        if lines:
+            self.chimes(m, lines[-1], self.w("w_reaction"), desc)
+
+    def idle_tick(self):
+        mode = self.mode()
+        secs = float(self.cfg["idle_chatter_seconds"])
+        if secs <= 0 or mode == "script" or not self.enabled or now() < self.scene_end:
+            return
+        if self.ambient_deferred():
+            return          # Forever's own AI chat is talking; Squad Chatter keeps replies and callouts only
+        if now() - self.last_idle < secs or now() - self.last_player_t > 900:
+            return
+        self.last_idle = now()
+        pool = [(m, self.ambient_p(m, "")) for m in self.active_members() if m.talk > 0]
+        passed = [(m, p) for m, p in pool if self.rng.random() < max(p, 0.05) * 2]
+        if not passed:
+            return
+        m = self.weighted_pick(passed)
+        src, hint = self.director_topic(m)
+        lines = self.ai_reply(m, "A quiet moment on the road in %s. Make brief idle small talk. %s Do not start new plot." % (
+            self.zone_name or "the wilds", hint), self.w("w_ambient"), False, topics=True)
+        if lines:
+            self.last_ambient = now()
+
+    def director_topic(self, m, force=None):
+        """(source, hint) from the Tale Keeper's prioritized blend; logs `talekeeper: topic <- source`."""
+        c = self.cfg.get("talekeeper")
+        if self.director is None or not (isinstance(c, dict) and c.get("enabled", True)):
+            topics = sorted(m.interests, key=lambda i: -i["weight"])[:3]
+            return "interest", (("Maybe touch on: %s." % self.rng.choice(topics)["topic"]) if topics else "")
+        src, hint = self.director.choose_topic(self.rng, m, self.zone_name, self.weather_id, self.vtime, force=force)
+        if src:
+            log("talekeeper: topic <- %s" % src)
+        return src, hint
+
+    def cmd_story(self, rest):
+        S = self.say_sys
+        r = rest.strip()
+        if r.lower().startswith("add"):
+            txt = r[3:].strip()
+            if not txt:
+                S("Usage: /sc story add <text>   (adds a dated line to story\\player_story.md; the squad treats it as canon)")
+                return
+            if self.director:
+                self.director.ps.add(txt)
+                self.mem.add("Story", txt, self.w("w_player_event"), True, "story")
+                S("Added to your story (story\\player_story.md). The Tale Keeper will treat it as canon.")
+            return
+        if self.director is None:
+            S("The Tale Keeper director is not available.")
+            return
+        ents = self.director.ps.entries()[-3:]
+        beats = self.director.active_beats()
+        S("Story focus (priority order): 1) your own story: %s" % (" | ".join(t for _, t in ents) if ents else "(nothing written yet; /sc story add <text>)"))
+        if beats:
+            S("   current scene: " + " / ".join(beats[-3:]))
+        S("2) mission/quest: %s" % (self.story_log.summary() if self.story_log else "no log"))
+        S("3) zone: %s" % (self.director.zone_block(self.zone_name or "", self.weather_id, self.vtime) or "unknown"))
+        ch = self.director.last_choice[0]
+        S("Last topic chosen: %s" % (ch or "none yet"))
+
+    # ---- commands
+    def on_command(self, line, ev):
+        parts = line.split(None, 1)
+        verb = parts[0].lower() if parts else ""
+        rest = parts[1].strip() if len(parts) > 1 else ""
+        S = self.say_sys
+        try:
+            if verb in ("on", "off"):
+                self.enabled = verb == "on"
+                S("Tale keeper is now %s." % ("listening" if self.enabled else "paused"))
+            elif verb == "say":
+                if not rest:
+                    S("Usage: /sc say <text>")
+                else:
+                    self.player_says(rest, broadcast=True)
+            elif verb == "emotes":
+                self.cmd_emotes(rest)
+            elif verb == "story":
+                self.cmd_story(rest)
+            elif verb == "status":
+                S("Mode %s | model %s | Ollama %s | members: %s" % (
+                    self.mode(), self.cfg["ollama"]["model"],
+                    {True: "OK", False: "NOT reachable", None: "not tried yet"}[self.llm.up],
+                    ", ".join("%s(%d)" % (m.name, m.talk) for m in self.active_members()) or "none enabled"))
+                if self.llm.last_error and self.llm.up is not True:
+                    S(self.llm.last_error)
+                if self.packs:
+                    S(self.packs.summary())
+                if self.fsync:
+                    S(self.fsync.summary())
+            elif verb == "who":
+                for m in self.members:
+                    if m.enabled:
+                        S("%s - %s %s (%s), %s %d: %s" % (m.name, m.data.get("race", ""), m.data.get("job", ""), m.data.get("role", ""),
+                                                      mood_label(m.talk), m.talk, m.describe_interests()))
+                if not self.active_members():
+                    S("No enabled members. Set enabled:true in a squad\\*.json sheet and /sc reload.")
+            elif verb == "mode":
+                v = rest.lower()
+                if v not in ("ai", "script", "mixed"):
+                    S("Mode is %s. Use /sc mode ai | script | mixed" % self.mode())
+                else:
+                    self.cfg["mode"] = v
+                    self.save_cfg_key("mode", v)
+                    S("Mode set to %s. %s" % (v, {"ai": "The local model drives the dialogue.",
+                                                  "script": "Only your scripted scenes speak.",
+                                                  "mixed": "Scenes play when triggered; AI fills the gaps."}[v]))
+            elif verb == "chance":
+                try:
+                    v = int(clamp(float(rest), 0, 100))
+                    self.cfg["chance"] = v
+                    self.save_cfg_key("chance", v)
+                    S("Ambient chatter chance set to %d%%." % v)
+                except ValueError:
+                    S("Usage: /sc chance <0-100>  (now %d)" % self.cfg["chance"])
+            elif verb == "note":
+                if not rest:
+                    S("Usage: /sc note <text>")
+                else:
+                    self.mem.add_note(rest)
+                    S("Noted. The squad will remember it.")
+            elif verb == "recap":
+                if rest.lower().startswith("update"):
+                    S(self.mem.summarize(force=True))
+                txt = self.mem.recap_text() or "(No recap yet.)"
+                notes = self.mem.notes_text(3)
+                S("Previously on...")
+                for l in self.wrap(txt, 100)[:8]:
+                    self.raw_emit("narr", "", l)
+                if notes:
+                    S("Latest notes:")
+                    for l in notes.splitlines():
+                        S(l)
+            elif verb in ("scenes",) or (verb == "play" and not rest):
+                if not self.scenes:
+                    S("No scenes found in story\\scripts.")
+                for sc_ in self.scenes.values():
+                    trig = ", ".join("%s %s" % t for t in sc_.triggers) or "manual"
+                    S("%s - %s [%s]%s" % (sc_.name, sc_.title, trig, " (played)" if sc_.name in self.state["played_once"] else ""))
+            elif verb == "play":
+                sc_ = self.scenes.get(rest.lower().replace(" ", "_"))
+                if sc_ is None:
+                    S("No scene called '%s'. /sc play lists them." % rest)
+                else:
+                    self.scene_end = 0
+                    self.play_scene(sc_, manual=True)
+            elif verb == "sc":
+                self.cmd_sc(rest)
+            elif verb == "ls":
+                if not self.ls:
+                    S("The linkshell module is not available (see the bridge window).")
+                else:
+                    self.ls.command(rest, ev)
+            elif verb == "reload":
+                self.cfg = self.load_config()
+                if self.packs:
+                    self.packs.set_config(self.cfg.get("packs"))
+                    self.packs.refresh()
+                self.flush_dirty()
+                if self.fsync:
+                    self.fsync.configure(self.cfg.get("forever_sync"))
+                    self.fsync.sync([])
+                self.members = load_members()
+                if self.ls:
+                    self.ls.flush()
+                    self.ls.load()
+                self.guest_sheets = load_guest_sheets()
+                self.scenes = parse_scripts()
+                S("Reloaded config, %d members (%d enabled), %d scenes." % (len(self.members), len(self.active_members()), len(self.scenes)))
+            elif verb == "talk":
+                a = rest.split()
+                if len(a) != 2:
+                    S("Usage: /sc talk <name> <0-100|silent|quiet|normal|chatty>")
+                else:
+                    m, lvl = self.find_member(a[0]), parse_level(a[1])
+                    if not m or lvl is None:
+                        S("Couldn't find member '%s' or level '%s'." % (a[0], a[1]))
+                    else:
+                        self.set_talk(m, lvl, "command")
+                        S("%s is now %s (%d)." % (m.name, mood_label(lvl), lvl))
+            elif verb == "mood":
+                a = rest.split()
+                if len(a) != 2 or a[1].lower() not in PRESETS:
+                    S("Usage: /sc mood <name> <silent|quiet|normal|chatty>")
+                else:
+                    m = self.find_member(a[0])
+                    if not m:
+                        S("No member called '%s'." % a[0])
+                    else:
+                        self.set_talk(m, PRESETS[a[1].lower()], "mood command")
+                        S("%s is feeling %s." % (m.name, a[1].lower()))
+            elif verb == "interest":
+                a = shlex.split(rest) if rest else []
+                if len(a) >= 3:
+                    m = self.find_member(a[0])
+                    if not m:
+                        S("No member called '%s'." % a[0])
+                    else:
+                        w = self.parse_weight(a[2])
+                        kws = a[3].split(",") if len(a) > 3 else None
+                        it = m.set_interest(a[1], w, kws)
+                        m.save()
+                        self.log_nudge("%s interest '%s' set to %.2f (command)" % (m.name, a[1], w))
+                        S("%s now rates '%s' at %.2f." % (m.name, a[1], it["weight"]))
+                else:
+                    m = self.find_member(a[0]) if a else None
+                    if m:
+                        for i in sorted(m.interests, key=lambda x: -x["weight"]):
+                            S("%s: %.2f" % (i["topic"], i["weight"]))
+                    else:
+                        S('Usage: /sc interest <name> "<topic>" <0-1> [kw1,kw2]   (or /sc interest <name> to list)')
+            elif verb == "style":
+                a = rest.split()
+                if not a:
+                    S("Talk style: %s (global). Use /sc style fantasy|mmo|mixed, or /sc style <name> <style>." % norm_style(self.cfg.get("style"), "fantasy"))
+                    for m in self.active_members():
+                        if norm_style(m.data.get("style")):
+                            S("%s: %s (own setting)" % (m.name, m.data["style"]))
+                elif len(a) == 1:
+                    st = norm_style(a[0])
+                    if not st:
+                        S("Unknown style '%s'. Use fantasy, mmo or mixed." % a[0])
+                    else:
+                        self.cfg["style"] = st
+                        self.save_cfg_key("style", st)
+                        S("Talk style set to %s." % st)
+                else:
+                    st = norm_style(a[-1])
+                    nm = " ".join(a[:-1])
+                    m = self.find_member(nm) or self.guests.get(nm.lower())
+                    if a[-1].lower() in ("default", "reset", "global") and m:
+                        if isinstance(m, Guest):
+                            m.style = None
+                        else:
+                            m.data.pop("style", None); m.save()
+                        S("%s now uses the global style." % m.name)
+                    elif not m or not st:
+                        S("Usage: /sc style <name> <fantasy|mmo|mixed|default>")
+                    else:
+                        self.set_member_style(m, st, "command")
+                        S("%s now talks in the %s style." % (m.name, st))
+            elif verb == "guests":
+                gs = list(self.guests.values())
+                if not self.gcfg()["enabled"]:
+                    S("Guests are disabled in config.json (guests.enabled).")
+                elif not gs:
+                    S("No guests right now. Talk to an NPC, or /sc guest add <name>.")
+                for g in gs:
+                    S("%s - %s, talk %d, style %s%s%s%s" % (g.name, "generic" if g.generic else "known", g.talk, self.style_for(g),
+                                                        ", story" if g.story else "", ", special" if g.special else "",
+                                                        (", %.1f yalms" % g.dist) if g.dist is not None else ""))
+            elif verb == "guest":
+                a = rest.split(None, 1)
+                if len(a) != 2 or a[0].lower() not in ("add", "drop", "remove"):
+                    S("Usage: /sc guest add <name>  |  /sc guest drop <name>")
+                elif a[0].lower() == "add":
+                    g = self.add_guest(a[1], how="manual", manual=True)
+                    if g:
+                        g.manual = True
+                        S("%s joined the chatter as a guest." % g.name)
+                    else:
+                        S("Couldn't add '%s' as a guest (disabled, a party/squad name, or generic guests are off and it has no sheet)." % a[1])
+                else:
+                    S("Dropped %s." % a[1] if self.drop_guest(a[1], "manual") else "No active guest called '%s'." % a[1])
+            elif verb in ("enable", "disable"):
+                m = self.find_member(rest)
+                if not m:
+                    S("No member called '%s'." % rest)
+                else:
+                    m.enabled = verb == "enable"
+                    m.save()
+                    S("%s is now %s." % (m.name, "enabled" if m.enabled else "disabled"))
+            elif verb in ("", "help"):
+                S("Type /sc help in game for the command list.")
+            else:
+                S("Unknown command '%s'. /sc help lists them." % verb)
+        except Exception as e:
+            log("!! command error: %s\n%s" % (e, traceback.format_exc()))
+            S("Oops, that command failed: %s" % e)
+
+    # ---- skillchain callouts
+    def save_callouts_key(self, key, value):
+        raw = read_json(P("config.json"), {}) or {}
+        co = raw.get("callouts") if isinstance(raw.get("callouts"), dict) else {}
+        co[key] = value
+        raw["callouts"] = co
+        write_json(P("config.json"), raw)
+
+    def cmd_sc(self, rest):
+        S = self.say_sys
+        if not self.engine:
+            S("Skillchain callouts are not available (see the bridge window).")
+            return
+        a = rest.split()
+        v = a[0].lower() if a else ""
+        if v in ("off", "minimal", "normal", "full"):
+            self.cfg["callouts"]["verbosity"] = v
+            self.save_callouts_key("verbosity", v)
+            S("Skillchain callouts: %s%s" % (v, {"off": " (silent)", "minimal": " (skillchain + burst lines only)",
+                                                 "normal": " (+ TP ready and opening/closing tips)",
+                                                 "full": " (+ every weapon skill and burst reminders)"}[v]))
+        elif v in ("mute", "unmute", "off_for", "on_for") and len(a) > 1:
+            m = self.find_member(a[1])
+            if not m:
+                S("No member called '%s'." % a[1])
+                return
+            co = m.data.get("callouts") if isinstance(m.data.get("callouts"), dict) else {}
+            co["enabled"] = v in ("unmute", "on_for")
+            m.data["callouts"] = co
+            m.save()
+            S("%s will %s skillchain callouts." % (m.name, "make" if co["enabled"] else "not make"))
+        elif v == "test":
+            S(self.engine.simulate())
+        elif v in ("pool", "ws") and len(a) > 1:
+            pool = self.engine.pool(" ".join(a[1:]))
+            S("%s: %s" % (" ".join(a[1:]), ", ".join(w["name"] for w in pool) or "no known weapon skills (add callouts.ws to the sheet, or they will be learned as they use them)"))
+        elif v == "info" and len(a) > 1:
+            t = self.engine.data.info(" ".join(a[1:]))
+            S(t or "I do not know a weapon skill called '%s'." % " ".join(a[1:]))
+        elif v == "list" and len(a) > 1:
+            cat = a[1].lower()
+            rows = self.engine.data.list_category(cat) + (self.engine.data.list_category("ergon") if cat == "mythic" else [])
+            if not rows:
+                S("Categories: relic, mythic, ergon, empyrean, aeonic, joke, later_other, normal")
+            else:
+                S("%s (%d): %s" % (cat, len(rows), ", ".join("%s (%s)" % (w["name"], " ".join(j.upper() for j in w["jobs"]) or "-") for w in rows)
+                                    if cat != "normal" else ", ".join(w["name"] for w in rows[:40]) + " ..."))
+        elif v in ("", "status"):
+            S(self.engine.status())
+            S("Use /sc sc off|minimal|normal|full, /sc sc mute <name>, /sc sc test, /sc sc pool <name>, /sc sc info <ws>, /sc sc list relic|mythic")
+        else:
+            S("Usage: /sc sc off|minimal|normal|full | mute <name> | unmute <name> | test | pool <name> | info <ws> | list <relic|mythic|empyrean|aeonic>")
+
+    # ---- threads
+    def scheduler_loop(self):
+        while self.running:
+            with self.sched_cv:
+                while self.running and (not self.sched or self.sched[0][0] > now()):
+                    timeout = 0.5 if not self.sched else max(0.0, min(0.5, self.sched[0][0] - now()))
+                    self.sched_cv.wait(timeout)
+                if not self.running:
+                    return
+                _, _, fn = heapq.heappop(self.sched)
+            try:
+                fn()
+            except Exception as e:
+                log("!! scheduled item failed: %s" % e)
+
+    def worker_loop(self):
+        last_flush = now()
+        while self.running:
+            try:
+                ev = self.events.get(timeout=0.5)
+            except queue.Empty:
+                ev = None
+            try:
+                if ev is not None:
+                    self.handle(ev)
+                self.idle_tick()
+                self.forever_tick()
+                self.guest_timeout_tick()
+                if self.ls:
+                    self.ls.tick()
+                if now() - last_flush > 30:
+                    last_flush = now()
+                    self.flush_dirty()
+                if self.mem.since_summary >= int(self.cfg["memory"]["summary_every"]):
+                    log(self.mem.summarize())
+            except Exception as e:
+                log("!! error handling %s: %s\n%s" % (ev, e, traceback.format_exc()))
+
+    def tail_loop(self):
+        path = P("bridge", "outbox.jsonl")
+        pos = 0
+        try:
+            pos = os.path.getsize(path)      # ignore stale lines from a previous run
+        except OSError:
+            pass
+        buf = b""
+        while self.running:
+            try:
+                size = os.path.getsize(path)
+                if size < pos:
+                    pos, buf = 0, b""
+                if size > pos:
+                    with open(path, "rb") as f:
+                        f.seek(pos)
+                        chunk = f.read(size - pos)
+                    pos += len(chunk)
+                    buf += chunk
+                    while b"\n" in buf:
+                        line, buf = buf.split(b"\n", 1)
+                        line = line.strip()
+                        if not line:
+                            continue
+                        try:
+                            self.events.put(json.loads(line.decode("utf-8", "replace")))
+                        except ValueError:
+                            log("!! bad outbox line: %r" % line[:80])
+            except OSError:
+                pass
+            time.sleep(0.15)
+
+    def trim_files(self):
+        for fn in ("outbox.jsonl", "inbox.txt", "track.txt"):
+            path = P("bridge", fn)
+            try:
+                if fn == "inbox.txt" or os.path.getsize(path) > 2_000_000:
+                    open(path, "w").close()
+            except OSError:
+                open(path, "w").close()
+
+    def run(self):
+        os.makedirs(P("bridge"), exist_ok=True)
+        self.trim_files()
+        # padding + a 'hi' line: tells an already-running addon to introduce itself again (player name, zone, party)
+        with open(P("bridge", "inbox.txt"), "w", encoding="utf-8", newline="\n") as f:
+            f.write("#" * 120 + "\n")
+        self.raw_emit("hi", "", "bridge online")
+        log("SquadChatter bridge %s | mode=%s | model=%s | %s" % (VERSION, self.mode(), self.cfg["ollama"]["model"], HOME))
+        if self.fsync:
+            log(self.fsync.summary())
+        if self.packs:
+            log(self.packs.summary() + (" | install root: %s" % self.packs.root if self.packs.root else " | install root not found"))
+            self.apply_packs()
+        log("members: %s | scenes: %s" % (", ".join("%s%s" % (m.name, "" if m.enabled else "(off)") for m in self.members) or "none",
+                                         ", ".join(self.scenes) or "none"))
+        if self.mode() != "script":
+            ok = self.probe_ollama()
+            if not ok:
+                log("(Ollama not reachable right now - script scenes still work; AI lines will start once it's up.)")
+        threading.Thread(target=self.scheduler_loop, daemon=True).start()
+        threading.Thread(target=self.worker_loop, daemon=True).start()
+        threading.Thread(target=self.tail_loop, daemon=True).start()
+        # catch up on summarizing anything left over from last time
+        threading.Thread(target=lambda: log(self.mem.summarize()), daemon=True).start()
+        log("Ready. Leave this window open while you play. Ctrl+C to stop.")
+        try:
+            while self.running:
+                time.sleep(0.5)
+                if self.args.max_seconds and now() - self.t0 > self.args.max_seconds:
+                    break
+        except KeyboardInterrupt:
+            pass
+        self.shutdown()
+
+    t0 = now()
+
+    def probe_ollama(self):
+        try:
+            req = urllib.request.Request(self.cfg["ollama"]["url"].rstrip("/") + "/api/tags")
+            with urllib.request.urlopen(req, timeout=4) as r:
+                data = json.loads(r.read().decode("utf-8"))
+            names = [m.get("name", "") for m in data.get("models", [])]
+            self.llm.up = True
+            want = self.cfg["ollama"]["model"]
+            if names and want not in names and (want + ":latest") not in names:
+                log("!! Model '%s' is not installed. Installed: %s" % (want, ", ".join(names)))
+                log("   Fix: run  ollama pull %s   or set a model you have in config.json" % want)
+            else:
+                log("Ollama OK (model %s)." % want)
+            return True
+        except Exception as e:
+            self.llm.up = False
+            log("!! Ollama not reachable at %s (%s)" % (self.cfg["ollama"]["url"], getattr(e, "reason", e)))
+            return False
+
+    def shutdown(self):
+        log("Shutting down...")
+        self.running = False
+        self.flush_dirty()
+        try:
+            log(self.mem.summarize())
+        except Exception as e:
+            log("summary skipped: %s" % e)
+        save_state(self.state)
+
+
+def main():
+    global HOME
+    ap = argparse.ArgumentParser(description="SquadChatter bridge")
+    ap.add_argument("--home", help="folder containing config.json/squad/story/bridge (default: next to this script)")
+    ap.add_argument("--model")
+    ap.add_argument("--ollama-url")
+    ap.add_argument("--mode", choices=["ai", "script", "mixed"])
+    ap.add_argument("--fast", action="store_true", help="no delays (testing)")
+    ap.add_argument("--seed", type=int, default=None)
+    ap.add_argument("--max-seconds", type=float, default=0, help="exit after N seconds (testing)")
+    args = ap.parse_args()
+    if args.home:
+        HOME = os.path.abspath(args.home)
+    Bridge(args).run()
+
+
+if __name__ == "__main__":
+    main()

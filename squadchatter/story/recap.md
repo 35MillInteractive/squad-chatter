@@ -1,0 +1,3 @@
+# Previously on...
+# Edit this by hand any time. Lines starting with # are ignored and are not sent to the model.
+# Write plain sentences under this header. The bridge also keeps a rolling auto-summary in recap_auto.md while you play.

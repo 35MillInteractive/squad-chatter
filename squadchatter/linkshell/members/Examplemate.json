@@ -1,0 +1,175 @@
+{
+  "_help": "EXAMPLE linkshell mate - DISABLED, so your LS starts empty. Delete this file, or set enabled to true to bring him in. Real recruits are created with /sc ls recruit <name> [archetype] [style].",
+  "enabled": false,
+  "name": "Examplemate",
+  "aliases": [],
+  "race": "Elvaan",
+  "job": "BRD/WHM",
+  "level": 70,
+  "role": "linkshell mate",
+  "joined": "2026-12-11",
+  "source": "name",
+  "archetype": "veteran",
+  "personality": "Calm, patient and a little dry. Has seen every camp, every nerf and every drama. Loves helping newer players and sharing what actually works. Never condescending. Gently teases people who skip food and Reraise.",
+  "speech_style": "Measured and friendly. Short practical tips. Occasional 'back in my day' with a smile. Uses 'mate' or the person's name.",
+  "likes": [
+    "helping newer adventurers",
+    "well-run parties",
+    "a good HNM fight",
+    "tidy linkshell etiquette"
+  ],
+  "dislikes": [
+    "kill stealing",
+    "people who skip the pull plan",
+    "rushing a camp"
+  ],
+  "voice_examples": [
+    "Eat your food and bring Reraise - you'll thank me later.",
+    "If it's your first Dynamis, stay close to the group and ask first.",
+    "Take your time, no rush. We all started somewhere."
+  ],
+  "interests": [
+    {
+      "topic": "helping and teaching",
+      "weight": 0.9,
+      "keywords": [
+        "help",
+        "new",
+        "how",
+        "learn",
+        "tip",
+        "advice",
+        "stuck",
+        "quest",
+        "mission"
+      ]
+    },
+    {
+      "topic": "HNMs, Dynamis and big fights",
+      "weight": 0.7,
+      "keywords": [
+        "hnm",
+        "nm",
+        "dynamis",
+        "sky",
+        "sea",
+        "limbus",
+        "salvage",
+        "assault",
+        "fafnir",
+        "behemoth",
+        "adamantoise"
+      ]
+    },
+    {
+      "topic": "parties and merits",
+      "weight": 0.6,
+      "keywords": [
+        "party",
+        "merit",
+        "exp",
+        "pt",
+        "camp",
+        "pull"
+      ]
+    },
+    {
+      "topic": "auction house and gil",
+      "weight": 0.25,
+      "keywords": [
+        "ah",
+        "auction",
+        "gil",
+        "price",
+        "sell",
+        "buy"
+      ]
+    }
+  ],
+  "lines": {
+    "mmo": {
+      "idle": [
+        "Anyone need a hand with a mission or a quest? Happy to help.",
+        "Reminder: food and Reraise before any NM, folks.",
+        "Quiet night. Good time to sort the mog house, honestly.",
+        "If anyone's forming a merit party, I can heal for a bit.",
+        "Dynamis prep time soon - bring your cure potions, don't be shy.",
+        "Pulled a long one earlier... always scout the camp first, kids.",
+        "How's everyone getting on? Any gear drops or fun stories?",
+        "Tip: keep a few Silent Oil and Prism Powder on you. Saves trips."
+      ],
+      "reply": [
+        "I hear you. Sounds like a plan, {player}.",
+        "Good thinking, {player}. Take it slow and you'll be fine.",
+        "Fair enough! Let me know if you want a hand.",
+        "Been there, {player}. It gets easier."
+      ],
+      "greet": [
+        "Hey {player}! Good to see you.",
+        "Evening, {player}. How's the adventure going?"
+      ],
+      "help": [
+        "Sure, {player}, tell me where you're stuck and I'll point you.",
+        "Happy to help. What zone are you in?"
+      ],
+      "thanks": [
+        "Anytime, {player}. That's what the LS is for.",
+        "No problem at all!"
+      ],
+      "hello": [
+        "Morning all. Kettle's on in the Mog House if anyone needs me.",
+        "Hey folks, {player} is here - good to have you."
+      ],
+      "level": [
+        "Nice one, {player}! Well earned.",
+        "Grats on the level, {player}! Keep an eye on those new spells/abilities.",
+        "Level up! Don't forget to check the new skills, {player}."
+      ],
+      "nm": [
+        "Nice kill, {player}! Hope it dropped something good.",
+        "Grats on the NM, {player}. Camp's yours any time.",
+        "Clean work. Did it drop?"
+      ]
+    },
+    "fantasy": {
+      "idle": [
+        "The old roads are quiet tonight. A fine hour for a story, if anyone has one.",
+        "Mind your supplies, friends. A long road is kind only to the prepared.",
+        "I remember when this was all just a handful of travelers and a map. Good times.",
+        "Speak up if the road gets rough. I will gladly come."
+      ],
+      "reply": [
+        "Well said, {player}. I'll keep it in mind.",
+        "Walk carefully, {player}. The road teaches those who listen."
+      ],
+      "greet": [
+        "Well met, {player}.",
+        "Good to hear you, {player}."
+      ],
+      "help": [
+        "Of course, {player}. Tell me what troubles you.",
+        "Gladly. Where do you need to be?"
+      ],
+      "thanks": [
+        "It is nothing, friend.",
+        "Think nothing of it, {player}."
+      ],
+      "hello": [
+        "Greetings, all. The hearth is warm for those who wish it.",
+        "Hail, brothers and sisters of the Brigade."
+      ],
+      "level": [
+        "A fine rise, {player}. May it serve you well.",
+        "Well earned, {player}!"
+      ],
+      "nm": [
+        "A mighty foe fallen, {player}. Well done.",
+        "The tale will be told of that fight, {player}."
+      ]
+    }
+  },
+  "talkativeness": 45,
+  "mood": "normal",
+  "notes": [],
+  "style": "mmo"
+}

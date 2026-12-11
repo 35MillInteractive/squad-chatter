@@ -1,0 +1,47 @@
+{
+  "_help": "TEMPLATE for squad slot 2. To use: (1) set \"name\" to the EXACT name of your squad mate, (2) fill in race/job/role/personality, (3) change \"enabled\" to true, (4) type /sc reload in game. Copy this file for more members. talkativeness 0-100 (0 silent, 25 quiet, 50 normal, 80 chatty). Interest weights 0-1 (0.5 neutral).",
+  "enabled": false,
+  "name": "Slot2Name",
+  "aliases": [],
+  "slot": 2,
+  "race": "Hume",
+  "job": "WHM/BLM",
+  "role": "healer",
+  "talkativeness": 50,
+  "mood": "normal",
+  "personality": "Two or three sentences: temperament, how they treat you, quirks, fears, humor.",
+  "speech_style": "How they talk: formal? teasing? one-word answers? any catchphrase?",
+  "likes": [
+    "something they enjoy"
+  ],
+  "dislikes": [
+    "something that annoys them"
+  ],
+  "voice_examples": [
+    "An example line they would say.",
+    "Another one, in their voice."
+  ],
+  "callouts": {
+    "enabled": true,
+    "tone": "plain",
+    "weapon": "",
+    "ws": []
+  },
+  "interests": [
+    {
+      "topic": "an example topic",
+      "weight": 0.7,
+      "keywords": [
+        "keyword1",
+        "keyword2"
+      ]
+    },
+    {
+      "topic": "something they find dull",
+      "weight": 0.2,
+      "keywords": [
+        "boring1"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "_help": "Example guest sheet for a named townsfolk NPC. Rename 'names' to match the NPC in game, or copy this file for other NPCs. See moogli.json for the field list.",
+  "enabled": true,
+  "names": ["Example Townsperson"],
+  "story": false,
+  "special": false,
+  "talkativeness": 45,
+  "personality": "A friendly townsperson who likes a bit of gossip and complains about the weather and the price of fish.",
+  "speech_style": "Casual, everyday, short.",
+  "voice_examples": ["Fish prices again. Unbelievable.", "You look like you've seen a few fights."],
+  "interests": [
+    {"topic": "gossip and local news", "weight": 0.7, "keywords": ["news", "heard", "rumor", "town"]},
+    {"topic": "fishing and food", "weight": 0.6, "keywords": ["fish", "food", "cook"]}
+  ]
+}

@@ -1,0 +1,94 @@
+# Squad Chatter changelog
+
+## v3.4.0
+
+Public release of Squad Chatter 3.4 (addon version 0.3.4), created by Eric Tapia / 35 Mill Interactive for FFXI Forever (XI Forever Offline) by Hurami.
+
+This package is the installable addon and local bridge, the Windows one-click installer, and the docs. Nothing here needs an account or an internet connection after Ollama and its model are on the PC.
+
+### In this release
+
+- Squad mates speak in the party log from a local Ollama model (`llama3.2:3b` by default), from hand-written scenes, or from both.
+- The Tale Keeper picks ambient topics in this order: your own written story, your current mission or quest, the zone you are in, then personal interests. It never mentions a mission you have not reached.
+- Only summoned squad mates speak. Mates who are not in the party can be remembered. They are never spoken to.
+- A line to the whole group (`y'all`, `everyone`, `guys`, and the rest) is answered as a short chain. Later mates hear the earlier replies.
+- Forever sync reads XI Forever's squad files read-only, keeps your own tweaks in an overlay, and holds back idle chat when Forever's own AI chat is on. Talkativeness on Forever's 0.2–3.0 scale becomes 0–100 (multiplied by 50).
+- Skillchain callouts are plain text (no model). The linkshell is a quiet, separate channel and never talks during a fight.
+- The Kingdom of Altonis pack loads only when that mod is detected. A vanilla XI Forever install does not see it.
+- `Install-SquadChatter.bat` finds the game, refuses to write while the game or the bridge is open, keeps your sheets and story on upgrade, and can install Python and Ollama with winget if you say yes.
+
+Install with `Install-SquadChatter.bat`, then try `/sc say hello everyone`. The sections below are the development notes for the same 3.4 code (numbered v0.3.x while it was being built).
+
+## v0.3.4 (v3.4)
+Fixes from v3.3 playtesting, plus the new **Tale Keeper** director.
+- **Presence awareness.** Every prompt (system and user) now says who is PRESENT right now (the only people who can hear you) and who is NOT WITH THE PARTY RIGHT NOW. The old "PARTY:" line is gone. Absent mates may be remembered or wished for ("I wish Raimbaud were here") but never spoken to or treated as here. Memory lines from an absent mate are tagged "(away now)". Post-filter: any sentence that talks *to* an absent mate ("Raimbaud, cover me!", "and Raimbaud, you're...", "Raimbaud is right here") is dropped and the reply is regenerated once with a reminder; if it happens again that sentence is dropped.
+- **No more trailing off.** Root cause: `num_predict` 70 cut the model mid-sentence (Ollama `done_reason: length`) and `clean_reply` hard-cut at 100 characters, which left "...you're..." style endings. Now `num_predict` is 120, the prompt asks for one or two complete sentences, the bridge reads `done_reason`, trims to the last complete sentence (. ! ? ~) or salvages a finished clause, and splits a long reply into at most 2 chat lines at a sentence/clause boundary instead of truncating. A reply that was cut off and unusable is retried once with a larger budget. A reply never ends with "..." mid-thought (a bare "Hmm..." beat is still fine). If you kept your own `config.json`, set `ollama.num_predict` to 120.
+- **Group addressing.** y'all, yall, ya'll, you all, all of you, you guys, guys, everyone, everybody, team, party, squad, folks, gang, friends, both of you, you two, you three (and "the rest of you") now always address the whole group, overriding the 45 s follow-up partner rule and the single-mate rule. A party-wide greeting ("good morning") does the same unless you are mid-conversation with one mate. The Tale Keeper plans a **chain**: which present mates answer (talkativeness, mood, interest in the topic; mates you named go first; silent mates stay out), in what order, and whether the first answers back once. Each later mate sees the earlier replies and may react to them. Lines are staggered 1.5-4 s. Size is capped at the number of present mates plus at most one extra exchange; in battle the chain is shorter (at most 2, no extra). Logged as `talekeeper: group chain -> [Kade, Rinonana]`.
+  Config `group_chain`: `enabled` true, `max_extra_exchanges` 1, `extra_chance` 35, `gap_min_seconds` 1.5, `gap_max_seconds` 4.0.
+- **Tale Keeper director** (`talekeeper.py`, config `talekeeper`). One place decides what ambient chatter is about. Priority: (1) YOUR OWN WRITTEN STORY (`story\player_story.md`, `story\notes.md` / `/sc note`, current scene beats from scripted scenes): always in every prompt as canon, never contradicted, overrides anything game-derived; (2) your current mission/quest and what you just finished; (3) the zone you are in (with weather and time of day); (4) personal interests/memories. With no story written, ambient topics split zone 50% / story 30% / interests 20%; with a story, `player_story_share` (35%, 60% during a scene) comes from it. Chosen source is logged as `talekeeper: topic <- player_story|mission|zone|interest`.
+  New commands: `/sc story` (shows the current focus) and `/sc story add <text>` (adds a dated line to `story\player_story.md`; you can hand-edit that file).
+- **Zone flavor**: `data\zone_flavor.json` has flavor for every zone the bridge knows by id plus regional keyword fallbacks and a generic default (base game, Rise of the Zilart, Chains of Promathia, Treasures of Aht Urhgan only). Add or override zones in `story\zone_flavor_custom.json` (same format).
+- **Mission/quest awareness without the database**: the addon forwards the client's own quest/mission log packets (0x056) and weather/time packet (0x057); the bridge decodes them with `data\story_names.json` (75-era names). Only completed items and the CURRENT mission/quest are ever used, never what comes next. Saved to `story\progress.json`. If the packets do not decode on your server (unverified), use `/sc story add` and `/sc note` instead. Chains of Promathia current-mission mapping is best effort.
+- Fix: emote text could arrive with a trailing colour code (for example a wave line ending in `\x7f1`); the junk is now stripped before parsing.
+- Addon `0.3.4`: new `ptype` field in the outbox, packet handlers for 0x056/0x057 (deduped), `/sc story` help line. After updating run `/addon reload squadchatter`.
+
+## v0.3.3 (v3.3)
+- **Emote reactions**: the addon now catches your emote lines (chat modes 7 and 15) and sends them to the bridge with your current target. `/wave` at a summoned squad mate, an untargeted emote when only one mate is summoned, or a party-wide emote, gets a reaction from that mate: a short in-character reply (the prompt includes the emote, for example `[you wave at them]`) and, often, a fake emote line like `Kade waves back.` in emote colour. A direct emote always gets a reaction (8 s cooldown per mate). In battle only a short canned line is used. Unsummoned mates never react (v3.2 presence rules).
+  Emote table: wave, bow, cheer, clap, laugh, cry, kneel, salute, poke, slap, hurray, no, yes, thank, point, think, doze, angry, sulk, blush, smile, stagger, jump, praise, welcome, farewell, dance, panic, upset, amazed, surprised, fume, shocked, comfort, sigh, grin, joy, stare, doubt, huh, psych, plus custom `/em` text. A sheet can override canned lines with `"emote_replies": {"wave": ["..."]}`.
+  Config `emotes`: `enabled` (true), `reply_style` text|emote|both (both), `cooldown_seconds` (8), `emote_line_chance` (60). Commands: `/sc emotes on|off|test`.
+- **Implicit addressing**: with exactly one summoned squad mate, a party (or say) line without a name is treated as said to that mate and always gets a reply. If you talked to a mate within the last 45 s, a follow-up without a name goes to that mate. With 2+ mates, a greeting, a question, or "everyone/guys/team/party" gets 1-2 replies picked by talkativeness and interest; plain statements keep the normal chime-in chance. Lines starting with `!` or `/` (like `!squad ...`) are ignored. A line naming a guest NPC still goes to that guest.
+  Config `implicit_address`: `enabled` (true), `followup_seconds` (45), `group_second_reply_chance` (40).
+
+## v0.3.2 (v3.2)
+- **Fix: unsummoned squad mates talking.** `require_in_party` now defaults to **true**. A squad mate only speaks (replies, ambient, idle, events, chimes, greetings, skillchain callouts, scene lines) while it is actually in the party list the addon reports. The roster synced from Forever never counts as presence.
+- Party names are matched loosely: chat colour bytes, bracket tags, case and a short suffix are ignored; sheet aliases also match.
+- If the addon has not reported a party list yet, no squad mate speaks.
+- Unfilled placeholder sheets (`Slot2Name`, `Slot2Name (off)`) never speak.
+- A final check when a line is printed drops any party line from a squad mate that is not summoned, disabled or still a template. Linkshell lines are unchanged (still never in battle).
+- Party changes are logged as `party: [...] | summoned squad: ...`.
+- Forever sync fixes (dict-style `.xisquad` tables, 9-column squad_mate rows, vars stored as pairs, personality-only files) and `keep_voice_examples` are included.
+- Upgraders: if your `config.json` still has `"require_in_party": false`, set it to `true`.
+
+## v0.3.1 (v3.1)
+- **Content packs**: new `packs\` folder. A pack adds guest sheets, scenes, world notes and extra weapon skills, and only loads when its mod is detected.
+- **Altonis pack** (`packs\altonis\`): `pack.json` (detection rules), empty `ws_extra.json` (no Altonis weapon skills yet), `lore.md` stub, the Moogli and Nomadi guest sheets and the Port Altonis scene (moved out of `squad\guests\` and `story\scripts\`).
+- Detection is read-only. It looks for Altonis Guardian markers in your XI Forever folder, with a fallback that notices "Port Altonis" or the NPCs Moogli/Nomadi in game. Override in `config.json`: `"packs": {"altonis": "auto" | "on" | "off"}`.
+- The Kingdom of Altonis section of `story\world.md` is now wrapped in `<!-- pack:altonis:start/end -->` markers and is only given to the squad when the pack is active.
+- `/sc status` and the bridge startup line show which packs are on and why.
+- Upgraders: old copies of `moogli.json` / `nomadi.json` in `squad\guests\` and `port_altonis.txt` in `story\scripts\` are ignored while the pack is off. If you wrote your own `world.md` without the markers, add them around the Altonis section (or set the pack to `on`).
+- **Forever sync** (`forever_sync.py`, on by default): reads XI Forever's own Squad data read-only (never the database) and refreshes squad sheets from it:
+  personality from `squad-chat\mates\*.json` (`mates\mine\` copies win), greetings from `squad-data\squad_greetings_user.json`, jobs/levels/roles from the newest launcher backup `backups\squads\auto\<Character>\*.xisquad`, and live party-list levels from the addon when visible.
+  Talkativeness (0.2-3.0 scale) becomes 0-100 (x50). Greeting tokens `{master}` `{zone}` `{job}` are filled; raw tokens are never shown.
+  Squad Chatter's own extras (interests, style, callouts, talk nudges) are kept in `squad\overlay\`, so re-syncs never wipe them.
+  If Forever's own AI chat is on (`rates.json` "squad_chat"), Squad Chatter holds back ambient lines, ignores that chat's say lines, and does not repeat a reply it already gave. Config: `forever_sync` (`enabled`, `character`, `native_ai_chat` auto|on|off, `respect_native_ai_chat`).
+
+## v0.3.0 (v3)
+- **Skillchain callouts** (no AI, text only): the addon forwards weapon-skill action packets; `sc_engine.py` works out the chain, window and magic-burst elements from LandSandBoat's own tables
+  (`data\skillchain_data.json`) and squad members call it in their own voice (templates per style: `data\callout_templates.json`).
+  Events: TP ready, WS used, skillchain landed, burst window. `/sc sc off|minimal|normal|full` (default normal), `/sc sc mute|unmute <name>`, `/sc sc test`, `/sc sc pool <name>`, `/sc sc info <ws>`, `/sc sc list relic|mythic|empyrean|aeonic`.
+  Throttled per member and globally; per-sheet `"callouts"` block (opt-out, tone, weapon, `ws` list); unknown weapon skills degrade gracefully. Light memory weight (heavier if you took part).
+- **Weapon-skill table**: 226 entries, each with category (normal / relic / mythic / ergon / empyrean / aeonic / joke / later_other), era (75 or later), weapon, jobs, skillchain properties, aftermath note and a confidence flag.
+  All 14 Relic WS (16 relic weapons; Aegis and Gjallarhorn have none) and all 22 Mythic/Ergon WS are in, checked against BG-Wiki. Later-era ones are kept so a modded game can still chain them.
+- **Linkshell**: recruit LS mates from 6 archetypes (`linkshell\archetypes\*.json`: veteran, joker, min-maxer, storyteller, newbie, leader), each with its own sheet in `linkshell\members\`,
+  personality tracking and memories like squad members. `/sc ls recruit|set|talk|kick|list|on|off|mute <min>|quiet|normal|chatty|<text>`.
+  LS chatter is rarer than party chatter, **never happens during combat** (plus a short cooldown after), and prints in chat mode 14 as `<Name> text` (configurable). Ships empty (LS name "Moogle Brigade") plus one disabled example.
+  Real `/l` interception is optional and off by default (`linkshell.hook_real_ls`).
+- `install.bat` update path now also copies `sc_engine.py`, `ls_engine.py`, `data\` and any missing linkshell files (never overwrites your edits).
+- Fix: TP-ready tips suggest the member's highest-level weapon skill.
+- Backward compatible: v1/v2 configs and sheets work unchanged; every new field is optional.
+
+## v0.2.0 (v2)
+- **Talk style**: new `style` setting: `fantasy` (default, same as v1), `mmo` (casual fellow-player banter: pulls, TP, gear, drops, NM camps, leveling spots; lol/gj/brb sparingly), `mixed`.
+  Global default in `config.json`, optional `"style"` per squad/guest sheet. `/sc style <style>`, `/sc style <name> <style|default>`. Scene action `@set_style mmo` or `@set_style Kade mmo`.
+  Scripted scene lines are written text and are not changed by style.
+- **Guest NPCs**: an NPC you talk to (or address by name in /say) joins the chatter and speaks as an NPC "says" line until you leave its range
+  (`guests.range_yalms`, default 15) or it times out. Sheets in `squad\guests\`: `moogli.json`, `nomadi.json`, `townsfolk.json` (example), `_generic.json` (fallback for unknown NPCs, can be disabled).
+  Guests are low-weight memory unless their sheet says `"story": true`. `/sc guests`, `/sc guest add|drop <name>`.
+- **Native Squad line filter**: `native_squad_ignore` in `config.json`, a list of regex patterns of native Squad lines to ignore as input. Empty by default. Use `/sc debug` to collect examples.
+- **Thinking models**: new `ollama.think` (default false) is sent to Ollama `/api/chat`; `<think>...</think>` blocks are stripped from replies as a fallback (fixes empty replies from qwen3).
+- Default model in a fresh `config.json` is now `llama3.2:3b`. Your existing config keeps its own model.
+- Unknown speakers' chat lines are now logged at low weight (flavor only) instead of being ignored.
+- `install.bat` on an existing install now also copies the new `squad\guests\` sheets (never overwrites ones you have).
+
+## v0.1.0 (v1)
+- First release: Ashita addon + Python bridge, AI / script / mixed modes, talkativeness, interests, memory weighting.

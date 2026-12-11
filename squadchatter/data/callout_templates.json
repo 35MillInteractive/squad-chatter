@@ -1,0 +1,97 @@
+{
+  "_help": "Skillchain callout lines. NO AI is used for these - they are picked from the pools below, so they are instant. Pools are chosen by the speaker's talk style (fantasy / mmo / mixed) and optionally their tone (set \"tone\" in the member sheet's \"callouts\" block). Kinds: tp_ready (no suggestion) | tp_ready_ws (suggest one WS) | tp_ready_open (my WS opens, a partner closes) | tp_ready_close (my WS closes the open chain) | open_plan (I opened, X closes) | open_for (someone opened, X closes) | open_for_player (close it, {player}!) | open_bare (full only) | sc (chain landed) | sc_big (level 3 or long chain) | burst_window (full only, 2nd speaker) | ws_use (full only). Placeholders: {who} {ws} {sc} {burst} {closer} {closer_ws} {partner} {partner_ws} {player} {n}. Keep lines short (about 80 characters). Plain ASCII only.",
+  "styles": {
+    "fantasy": {
+      "tp_ready": ["My strength gathers.", "I am ready to strike.", "The moment is near - I can strike.", "Say the word, and I will strike."],
+      "tp_ready_ws": ["I can unleash {ws} now.", "{ws} is ready.", "My blow is ready - {ws}."],
+      "tp_ready_open": ["I will open with {ws}; {partner} can close with {partner_ws} for {sc}.", "{ws} to begin - then {partner_ws} for {sc}."],
+      "tp_ready_close": ["{ws} will close this chain - {sc}!", "Now - {ws} finishes it. {sc}!"],
+      "open_plan": ["Opening with {ws}. {closer}, close with {closer_ws} for {sc}!", "{ws} begins it. {closer_ws} from {closer} makes {sc}."],
+      "open_for": ["{who} opened with {ws}. {closer} can close with {closer_ws} for {sc}.", "{ws} is struck - {closer_ws} would make {sc}."],
+      "open_for_player": ["{player}, close with {closer_ws} for {sc}!", "Strike now, {player} - {closer_ws} makes {sc}."],
+      "open_bare": ["{who} opens with {ws}."],
+      "sc": ["{sc}! Strike with {burst}!", "{sc} blooms! {burst} will burst it!", "A chain - {sc}! Burst with {burst}!"],
+      "sc_big": ["{sc}! A mighty chain - burst with {burst}!", "{sc}! Now, {burst} - hurry!"],
+      "burst_window": ["The window is open - {burst}, now!", "Burst it - {burst}!"],
+      "ws_use": ["{who} strikes with {ws}!", "{who} unleashes {ws}!"]
+    },
+    "mmo": {
+      "tp_ready": ["TP ready", "tp 1000+, ready to ws", "got tp", "ws ready"],
+      "tp_ready_ws": ["tp ready - {ws}?", "{ws} ready", "tp up, can {ws}"],
+      "tp_ready_open": ["tp ready - {ws} to open, {partner} close {partner_ws} for {sc}", "{ws} open > {partner_ws} close = {sc}"],
+      "tp_ready_close": ["{ws} closes {sc}!", "close w/ {ws} = {sc}, mb {burst}"],
+      "open_plan": ["opening {ws}, {closer} close {closer_ws} for {sc}", "{ws} open - {closer} {closer_ws} = {sc}!"],
+      "open_for": ["{who} opened {ws} - {closer_ws} closes {sc}", "{ws} up, {closer} can close {closer_ws} for {sc}"],
+      "open_for_player": ["{player} close {closer_ws} for {sc}!", "{closer_ws} now = {sc}, {player}"],
+      "open_bare": ["{who} opens {ws}"],
+      "sc": ["{sc}! MB {burst}", "{sc}! burst {burst}!", "sc {sc} - nuke {burst}"],
+      "sc_big": ["{sc}!! MB {burst} now!", "{sc}! big one, burst {burst}!"],
+      "burst_window": ["MB window - {burst}!", "burst {burst} now!"],
+      "ws_use": ["{who} uses {ws}", "{ws}!"]
+    },
+    "mixed": {
+      "tp_ready": ["My TP is ready.", "I'm ready to weapon skill.", "TP is up - ready when you are."],
+      "tp_ready_ws": ["TP is up - {ws} ready.", "I can {ws} now."],
+      "tp_ready_open": ["I'll open with {ws}; {partner} can close with {partner_ws} for {sc}.", "{ws} to open, {partner_ws} to close - {sc}."],
+      "tp_ready_close": ["{ws} closes this - {sc}!", "Closing with {ws} for {sc}!"],
+      "open_plan": ["Opening with {ws}. {closer}, close with {closer_ws} for {sc}!", "{ws} opens it - {closer} closes {sc} with {closer_ws}."],
+      "open_for": ["{who} opened with {ws}. {closer_ws} closes for {sc}.", "{ws} is up - {closer} can close with {closer_ws}: {sc}."],
+      "open_for_player": ["{player}, close with {closer_ws} for {sc}!", "Close it, {player} - {closer_ws} gives {sc}."],
+      "open_bare": ["{who} opens with {ws}."],
+      "sc": ["{sc}! Burst {burst}!", "{sc}! Magic burst - {burst}!", "Nice, {sc}! Burst with {burst}!"],
+      "sc_big": ["{sc}! Big chain - burst {burst}!", "{sc}! Burst {burst} now!"],
+      "burst_window": ["Burst window - {burst}!", "Magic burst now - {burst}!"],
+      "ws_use": ["{who} uses {ws}!", "{ws}!"]
+    }
+  },
+  "tones": {
+    "terse": {
+      "fantasy": {
+        "tp_ready": ["Ready.", "Strength gathered.", "I can strike."],
+        "tp_ready_ws": ["{ws}. Ready.", "Ready for {ws}."],
+        "sc": ["{sc}. Burst {burst}.", "{sc}. {burst}."],
+        "sc_big": ["{sc}. Burst {burst}. Now."],
+        "open_plan": ["{ws}. Then {closer}: {closer_ws} - {sc}."]
+      },
+      "mmo": {
+        "tp_ready": ["tp", "ready", "tp up"],
+        "sc": ["{sc}. {burst}.", "{sc} - {burst}"],
+        "open_plan": ["{ws}, then {closer} {closer_ws} = {sc}"]
+      },
+      "mixed": {
+        "tp_ready": ["Ready.", "TP up."],
+        "sc": ["{sc}. Burst {burst}.", "{sc}. {burst}."],
+        "open_plan": ["{ws}. Then {closer}: {closer_ws} - {sc}."]
+      }
+    },
+    "bright": {
+      "fantasy": {
+        "tp_ready": ["Oh! My strength is gathered - shall I strike?", "I am ready - let us make a chain!"],
+        "sc": ["{sc}! Splendid! Burst with {burst}!", "Marvelous - {sc}! {burst}, quickly!"],
+        "sc_big": ["{sc}! Magnificent! {burst}, now now now!"]
+      },
+      "mmo": {
+        "tp_ready": ["tp ready!! lets chain", "ooh tp up, ready!", "ready to ws lol"],
+        "sc": ["{sc}!! gj! MB {burst}!", "yesss {sc}! burst {burst}!"],
+        "sc_big": ["{sc}!!! MB {burst} go go!"]
+      },
+      "mixed": {
+        "tp_ready": ["TP is up - let's chain!", "Ready to weapon skill!"],
+        "sc": ["{sc}! Great work! Burst {burst}!", "Yes, {sc}! Burst {burst}!"],
+        "sc_big": ["{sc}! Huge! Burst {burst}!"]
+      }
+    },
+    "formal": {
+      "fantasy": {
+        "tp_ready": ["I am prepared to strike, should the opportunity arise.", "My strength is gathered."],
+        "sc": ["A skillchain: {sc}. The magic of {burst} would burst it.", "{sc} - a burst of {burst} would serve well."],
+        "open_plan": ["I shall open with {ws}; {closer} may close with {closer_ws} for {sc}."]
+      },
+      "mixed": {
+        "tp_ready": ["I am prepared to weapon skill when you are.", "My TP is ready."],
+        "sc": ["Skillchain: {sc}. A burst of {burst} would serve well."],
+        "open_plan": ["I shall open with {ws}; {closer} closes with {closer_ws} for {sc}."]
+      }
+    }
+  }
+}

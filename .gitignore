@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.venv/
+venv/
+
+# Bridge runtime (created while the game and the bridge are running)
+squadchatter/bridge/*.jsonl
+squadchatter/bridge/*.txt
+!squadchatter/bridge/README.txt
+
+# Story files the bridge writes, and notes that belong to a particular save
+squadchatter/story/session_log.md
+squadchatter/story/recap_auto.md
+squadchatter/story/state.json
+squadchatter/story/progress.json
+squadchatter/story/nudge_log.md
+squadchatter/story/player_story.md
+squadchatter/story/zone_flavor_custom.json
+
+# Forever-sync overlay (your own tweaks, written next to the sheets)
+squadchatter/squad/overlay/
+
+# OS / editor
+Thumbs.db
+Desktop.ini
+.DS_Store
+*.tmp
+.idea/
+.vscode/
