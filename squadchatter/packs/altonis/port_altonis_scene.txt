@@ -1,0 +1,28 @@
+# Example scene: Port Altonis and the Celcius.
+# NOTE: edit the zone name below to match what the game calls Port Altonis on your server
+# (or use the numeric zone id, e.g.  when: zone 250  - the bridge console window prints every zone change with its id).
+
+== arrive_port_altonis
+title: The new harbor
+when: zone Port Altonis
+once: yes
+needs: Kade
+narrate: Fresh-cut timber and wet rope. A harbor that is still smelling its own paint.
+Kade: So this is the new port. Lanterns lit already. Somebody believes this place will last.
+@wait 2.5
+Nomadi: Kupo! Welcome to Port Altonis, travelers! The Celcius sails soon, kupo!
+@wait 2
+Kade: Soon. Good. I'd like to see the deck before we trust it.
+@note The party arrived at Port Altonis and met the moogle Nomadi near the docks.
+@add_interest Kade "ships and the Celcius" 0.7 celcius,ship,deck,sail
+
+== celcius_pirates
+title: Raiders on the horizon
+when: say pirates
+once: no
+cooldown: 900
+needs: Kade
+Kade: Pirates. Then the crossing is a fight. Fine. That I understand.
+@wait 2
+Kade: Stay near the mast. Anyone who wants you will have to go through me first.
+@set_talkativeness Kade 50

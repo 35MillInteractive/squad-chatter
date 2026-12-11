@@ -1,0 +1,37 @@
+# Example scene: arriving in Selbina.
+# Format cheat sheet:
+#   == scene_name              starts a scene
+#   when: zone Selbina         trigger (zone / defeat / level / say / item / start)
+#   once: yes                  play only once ever (remembered in state.json)
+#   cooldown: 300              seconds before it can play again
+#   needs: Kade                every listed member must be enabled
+#   Kade: some line            a squad member speaks (party chat style)
+#   Moogli: some line          not a squad member = an NPC "says" it (say chat style)
+#   narrate: some text         a quiet narration line
+#   @wait 3                    pause 3 seconds
+#   @note some canon fact      adds a story note (the AI will remember it)
+#   @set_talkativeness Kade chatty
+#   @add_interest Kade "the sea" 0.7 sea,ship,harbor
+#   @set_interest_weight Kade "the sea" 0.8
+
+== arrive_selbina
+title: Salt air
+when: zone Selbina
+once: yes
+needs: Kade
+narrate: Gulls wheel over the pier. The smell of brine and smoked fish drifts up the hill.
+Kade: Selbina. Smells like salt and somebody's dinner.
+@wait 2
+Kade: ...A ship town. Stay close to me on the docks. Docks are where trouble walks in.
+@add_interest Kade "the sea" 0.65 sea,ship,harbor,dock
+@note The party reached Selbina together.
+
+== moogli_hello
+title: A familiar moogle
+when: say moogli
+once: no
+cooldown: 600
+needs: Kade
+Moogli: Kupo! Did someone call? Moogli's shop is by Wenzel's, kupo.
+@wait 1.5
+Kade: Small, loud, and strangely cheerful. I like it.

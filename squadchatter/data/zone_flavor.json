@@ -1,0 +1,543 @@
+{
+ "_help": "Tale keeper zone flavor (75-era: base game, Rise of the Zilart, Chains of Promathia, Treasures of Aht Urhgan only). Key = zone name (lowercase). region = where it is; notes = short, safe flavor the squad may mention. Edit freely; add your own in story\\zone_flavor_custom.json (same shape, wins over this file).",
+ "zones": {
+  "west ronfaure": {
+   "region": "Ronfaure, San d'Oria's countryside",
+   "notes": [
+    "green pastures and old stone bridges outside San d'Oria",
+    "a classic first hunting ground for new adventurers",
+    "San d'Orian knights patrol the road"
+   ]
+  },
+  "east ronfaure": {
+   "region": "Ronfaure, San d'Oria's countryside",
+   "notes": [
+    "tree-lined fields beyond Northern San d'Oria",
+    "farmland, bees and rabbits for early levels",
+    "the kingdom's frontier road"
+   ]
+  },
+  "la theine plateau": {
+   "region": "La Theine, central San d'Orian grassland",
+   "notes": [
+    "open windswept grassland",
+    "a busy leveling spot for low-level parties",
+    "a crossroads toward the coast and the highlands"
+   ]
+  },
+  "valkurm dunes": {
+   "region": "Valkurm, the coast near Selbina",
+   "notes": [
+    "sand dunes and surf next to Selbina and Mhaura",
+    "a beginner-friendly beach with a sea breeze",
+    "fishing boats and ferry travelers pass nearby"
+   ]
+  },
+  "jugner forest": {
+   "region": "Jugner, a wooded San d'Orian frontier",
+   "notes": [
+    "thick forest with shafts of light",
+    "a mid-level party spot for San d'Orian adventurers",
+    "easy to lose the path among the trees"
+   ]
+  },
+  "batallia downs": {
+   "region": "Batallia, the wide plains east of Jugner",
+   "notes": [
+    "a huge open battlefield-like plain",
+    "sweeping views and distant fighting",
+    "mid-level hunting ground"
+   ]
+  },
+  "north gustaberg": {
+   "region": "Gustaberg, Bastok's mountain country",
+   "notes": [
+    "rocky highlands outside Bastok",
+    "mines and ore carts nearby",
+    "a common early hunting ground for Bastokans"
+   ]
+  },
+  "south gustaberg": {
+   "region": "Gustaberg, Bastok's mountain country",
+   "notes": [
+    "dry rocky hills and canyons",
+    "the road between Bastok and the south coast",
+    "beginners hunt here under a hot sun"
+   ]
+  },
+  "konschtat highlands": {
+   "region": "Konschtat, wild highlands between the nations",
+   "notes": [
+    "windy grassy highlands",
+    "monsters grow tougher toward the ridges",
+    "a stop on the way across the continent"
+   ]
+  },
+  "pashhow marshlands": {
+   "region": "Pashhow, a damp marshland",
+   "notes": [
+    "muddy marsh and thick air",
+    "fog and standing water",
+    "easy to get your boots soaked"
+   ]
+  },
+  "rolanberry fields": {
+   "region": "Rolanberry, a rugged field below the frozen north",
+   "notes": [
+    "rolling fields with a rugged feel",
+    "a mid-level hunting zone",
+    "cold winds drift down from the north"
+   ]
+  },
+  "beaucedine glacier": {
+   "region": "Beaucedine, the frozen north",
+   "notes": [
+    "blinding ice and snow",
+    "bitter cold and howling wind",
+    "a long way from any warm fire"
+   ]
+  },
+  "xarcabard": {
+   "region": "Xarcabard, the dark northern land",
+   "notes": [
+    "a gloomy land of ruins and old war scars",
+    "the road toward Castle Zvahl",
+    "dangerous, with an uneasy hush"
+   ]
+  },
+  "cape teriggan": {
+   "region": "Cape Teriggan, a windswept coastal cape",
+   "notes": [
+    "storm-battered cliffs over the sea",
+    "tough monsters for strong parties",
+    "salt wind and crashing surf"
+   ]
+  },
+  "eastern altepa desert": {
+   "region": "Altepa, the great southern desert",
+   "notes": [
+    "burning sand and shimmering heat",
+    "sand storms can roll in",
+    "water is precious out here"
+   ]
+  },
+  "western altepa desert": {
+   "region": "Altepa, the great southern desert",
+   "notes": [
+    "hot sand dunes and dry wind",
+    "ruins half-buried in the sand",
+    "a long dry walk in every direction"
+   ]
+  },
+  "west sarutabaruta": {
+   "region": "Sarutabaruta, Windurst's lush countryside",
+   "notes": [
+    "bright green fields and tall trees around Windurst",
+    "a classic first zone for Windurst adventurers",
+    "tarutaru and mithra scouts roam here"
+   ]
+  },
+  "east sarutabaruta": {
+   "region": "Sarutabaruta, Windurst's lush countryside",
+   "notes": [
+    "rolling green hills near Windurst",
+    "beginners hunt here in peace",
+    "plenty of rabbits and bees"
+   ]
+  },
+  "tahrongi canyon": {
+   "region": "Tahrongi, a canyon near Windurst",
+   "notes": [
+    "red rock walls and winding paths",
+    "a mid-level hunting ground",
+    "echoes bounce off the canyon"
+   ]
+  },
+  "buburimu peninsula": {
+   "region": "Buburimu, a sunny peninsula on the coast",
+   "notes": [
+    "sunny cliffs and sea air",
+    "a path toward the Mhaura side",
+    "monsters wander the beaches"
+   ]
+  },
+  "meriphataud mountains": {
+   "region": "Meriphataud, a rough mountain range",
+   "notes": [
+    "steep rocky trails",
+    "thin air and long views",
+    "tough monsters for mid-level parties"
+   ]
+  },
+  "sauromugue champaign": {
+   "region": "Sauromugue, an open and dangerous plain",
+   "notes": [
+    "a wide, dusty champaign",
+    "Roc is said to haunt these skies",
+    "tough going for a small party"
+   ]
+  },
+  "the sanctuary of zi'tah": {
+   "region": "Zi'Tah, Rise of the Zilart land",
+   "notes": [
+    "ancient ruins of the Zilart age",
+    "a mysterious, humming quiet",
+    "the path toward old secrets"
+   ]
+  },
+  "ro'maeve": {
+   "region": "Ro'Maeve, Zilart garden ruins",
+   "notes": [
+    "a peaceful, strange garden of the ancients",
+    "soft light and old stonework",
+    "tied to the long-lost Zilart"
+   ]
+  },
+  "yuhtunga jungle": {
+   "region": "Yuhtunga, steamy jungle in the Outlands",
+   "notes": [
+    "thick, humid jungle",
+    "ancient stone and loud wildlife",
+    "close to the Kazham side"
+   ]
+  },
+  "yhoator jungle": {
+   "region": "Yhoator, deep jungle in the Outlands",
+   "notes": [
+    "dense jungle with giant trees",
+    "mist and unseen birdsong",
+    "near the old Yagudo-style ruins"
+   ]
+  },
+  "qufim island": {
+   "region": "Qufim Island, a cold island of giants",
+   "notes": [
+    "a rugged icy island",
+    "the entrance to Delkfutt's Tower is here",
+    "Leaping Lizzy is a known local pest"
+   ]
+  },
+  "behemoth's dominion": {
+   "region": "Behemoth's Dominion, a dangerous plain",
+   "notes": [
+    "a grim open plain where King Behemoth roams",
+    "a place for strong, ready parties",
+    "heavy footsteps in the distance"
+   ]
+  },
+  "valley of sorrows": {
+   "region": "Valley of Sorrows, a haunting valley",
+   "notes": [
+    "the Adamantoise is said to sleep here",
+    "a vast, silent valley of old bones",
+    "a place for well-prepared adventurers"
+   ]
+  },
+  "southern san d'oria": {
+   "region": "San d'Oria, the Kingdom",
+   "notes": [
+    "a bustling knightly city with bright banners",
+    "the Auction House and many shops",
+    "the cathedral and royal knights"
+   ]
+  },
+  "northern san d'oria": {
+   "region": "San d'Oria, the Kingdom",
+   "notes": [
+    "the castle district with stone halls",
+    "the cathedral rises over the city",
+    "noble houses and guards"
+   ]
+  },
+  "port san d'oria": {
+   "region": "San d'Oria, the Kingdom",
+   "notes": [
+    "the harbor side of the kingdom",
+    "ships and sea gulls",
+    "a quiet walk by the water"
+   ]
+  },
+  "bastok mines": {
+   "region": "Bastok, the Republic",
+   "notes": [
+    "mining tunnels and the sound of picks",
+    "workers and ore carts",
+    "furnace heat in the air"
+   ]
+  },
+  "bastok markets": {
+   "region": "Bastok, the Republic",
+   "notes": [
+    "crowded markets and shouting merchants",
+    "the Auction House and shops",
+    "smoke and the clang of smiths"
+   ]
+  },
+  "port bastok": {
+   "region": "Bastok, the Republic",
+   "notes": [
+    "the harbor and the airship docks",
+    "tinkers and dockhands",
+    "steam and steel"
+   ]
+  },
+  "metalworks": {
+   "region": "Bastok, the Republic",
+   "notes": [
+    "the heart of the Republic and its machines",
+    "Cid's workshop and the great forges",
+    "gears turning behind every wall"
+   ]
+  },
+  "windurst waters": {
+   "region": "Windurst, the Federation",
+   "notes": [
+    "the star-shaped heart of Windurst, gardens and water",
+    "shops and a lively crowd",
+    "a colorful, cheerful district"
+   ]
+  },
+  "windurst walls": {
+   "region": "Windurst, the Federation",
+   "notes": [
+    "the walls and the Heavens Tower district",
+    "scholars and young tarutaru",
+    "quiet green courtyards"
+   ]
+  },
+  "port windurst": {
+   "region": "Windurst, the Federation",
+   "notes": [
+    "the harbor and the fishing docks",
+    "Mhaura-bound travelers",
+    "sea breeze and busy ferries"
+   ]
+  },
+  "windurst woods": {
+   "region": "Windurst, the Federation",
+   "notes": [
+    "a woodsy district of homes and shops",
+    "the Auction House",
+    "leaves and lanterns"
+   ]
+  },
+  "ru'lud gardens": {
+   "region": "Jeuno, the Grand Duchy",
+   "notes": [
+    "the palace gardens of the Grand Duchy",
+    "quiet, formal and hushed",
+    "guards watching every path"
+   ]
+  },
+  "upper jeuno": {
+   "region": "Jeuno, the Grand Duchy",
+   "notes": [
+    "the elegant upper city with the cathedral",
+    "the Auction House and fine shops",
+    "a good place to meet other adventurers"
+   ]
+  },
+  "lower jeuno": {
+   "region": "Jeuno, the Grand Duchy",
+   "notes": [
+    "crowded streets, the Chocobo stables and the bazaar",
+    "adventurers swapping tales",
+    "the heart of Jeuno's nightlife"
+   ]
+  },
+  "port jeuno": {
+   "region": "Jeuno, the Grand Duchy",
+   "notes": [
+    "the airship docks and the Mog House exit",
+    "travelers from every nation",
+    "ships and sky boats"
+   ]
+  },
+  "rabao": {
+   "region": "Rabao, a desert-edge town",
+   "notes": [
+    "a quiet town of weathered stone near Altepa",
+    "the Rabaon way of living with the desert",
+    "a rest stop for travelers"
+   ]
+  },
+  "selbina": {
+   "region": "Selbina, a fishing town",
+   "notes": [
+    "a calm seaside town",
+    "ferries to Mhaura and the sea",
+    "fishermen and sea air"
+   ]
+  },
+  "mhaura": {
+   "region": "Mhaura, a fishing town",
+   "notes": [
+    "a coastal port town for the ferry",
+    "sea breeze and travelers",
+    "a cozy spot to rest"
+   ]
+  },
+  "kazham": {
+   "region": "Kazham, a jungle village in the Outlands",
+   "notes": [
+    "a treetop village of mithra and wind chimes",
+    "jungle sounds and the airship",
+    "the Kazham locals' cheerful welcome"
+   ]
+  },
+  "norg": {
+   "region": "Norg, the island of pirates and outlaws",
+   "notes": [
+    "a secluded island hideout",
+    "pirates, outlaws and odd lanterns",
+    "an odd but friendly place"
+   ]
+  },
+  "aht urhgan whitegate": {
+   "region": "Aht Urhgan, the Empire (Treasures of Aht Urhgan)",
+   "notes": [
+    "the great white-walled city of the Empire",
+    "mercenaries, Imperial Standing and Astral Points",
+    "a bustling, foreign city"
+   ]
+  },
+  "nashmau": {
+   "region": "Nashmau, a hidden hideaway (Treasures of Aht Urhgan)",
+   "notes": [
+    "a port of the gentlefolk of the sea",
+    "a place for gaudy coins and hidden trades",
+    "odd lanterns glow"
+   ]
+  },
+  "tavnazian safehold": {
+   "region": "Tavnazia (Chains of Promathia)",
+   "notes": [
+    "a refuge city hidden away from the world",
+    "quiet, tense and tucked away",
+    "relics of the old war"
+   ]
+  }
+ },
+ "regions": {
+  "desert": [
+   "burning sun, drifting sand, and little water"
+  ],
+  "jungle": [
+   "thick humid air, ropes of vines, and loud wildlife"
+  ],
+  "snow": [
+   "biting cold, white drifts, and thin breath"
+  ],
+  "city": [
+   "crowded streets, shops, and the babble of other adventurers"
+  ],
+  "coast": [
+   "salt wind, gulls, and the sound of the sea"
+  ],
+  "plains": [
+   "wide open land and a long view in every direction"
+  ],
+  "forest": [
+   "thick trees, filtered light, and rustling leaves"
+  ],
+  "mountain": [
+   "steep rocky trails and thin air"
+  ],
+  "dungeon": [
+   "damp stone, echoing steps, and torchlight"
+  ],
+  "default": [
+   "the road, the weather, and the company"
+  ]
+ },
+ "region_keywords": {
+  "desert": [
+   "desert",
+   "altepa",
+   "sands",
+   "dunes"
+  ],
+  "jungle": [
+   "jungle",
+   "kazham",
+   "yhoator",
+   "yuhtunga"
+  ],
+  "snow": [
+   "glacier",
+   "snow",
+   "xarcabard",
+   "beaucedine",
+   "ice",
+   "frozen"
+  ],
+  "city": [
+   "san d'oria",
+   "bastok",
+   "windurst",
+   "jeuno",
+   "metalworks",
+   "port ",
+   "whitegate",
+   "markets",
+   "mines",
+   "walls",
+   "woods",
+   "waters",
+   "gardens",
+   "safehold",
+   "nashmau",
+   "selbina",
+   "mhaura",
+   "rabao",
+   "norg"
+  ],
+  "coast": [
+   "coast",
+   "peninsula",
+   "cape",
+   "harbor",
+   "island",
+   "bay",
+   "sea",
+   "dunes"
+  ],
+  "plains": [
+   "plateau",
+   "plains",
+   "highlands",
+   "downs",
+   "champaign",
+   "fields",
+   "marsh",
+   "dominion"
+  ],
+  "forest": [
+   "forest",
+   "woods"
+  ],
+  "mountain": [
+   "mountain",
+   "canyon",
+   "mines",
+   "valley"
+  ],
+  "dungeon": [
+   "tunnel",
+   "cave",
+   "tower",
+   "temple",
+   "keep",
+   "shrine",
+   "castle",
+   "mine",
+   "gate",
+   "crypt",
+   "ruins",
+   "labyrinth",
+   "fortress",
+   "dungeon",
+   "grotto"
+  ]
+ }
+}

@@ -1,0 +1,23 @@
+{
+  "_help": "Content pack for the Kingdom of Altonis mod. Loaded only when the mod is detected (or forced). Detection is read-only: it only checks whether files/folders exist. 'detect.paths' are relative to the XI Forever install root; the pack is detected if ANY of them exists. 'detect.runtime_zone_words' / 'detect.runtime_names' are a fallback: if a zone name or an NPC you talk to contains one of these words, the pack turns on for this session. Override in config.json: \"packs\": {\"altonis\": \"auto\" | \"on\" | \"off\"}.",
+  "id": "altonis",
+  "name": "Kingdom of Altonis",
+  "detect": {
+    "paths": [
+      "server/modules/power_up/installed.json",
+      "server/modules/power_up",
+      "server/modules/world41",
+      "power-up-plan/world4",
+      "Ashita/addons/altoniswin",
+      "Ashita/scripts/altoniswin.txt",
+      "../Altonis Backups"
+    ],
+    "runtime_zone_words": ["Port Altonis", "Altonis"],
+    "runtime_names": ["Moogli", "Nomadi", "Celcius"]
+  },
+  "guests_dir": "guests",
+  "scenes": ["port_altonis_scene.txt"],
+  "world_marker": "altonis",
+  "lore_file": "lore.md",
+  "ws_extra": "ws_extra.json"
+}

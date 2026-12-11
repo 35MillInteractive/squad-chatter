@@ -1,0 +1,51 @@
+{
+  "_help": "Guest NPC sheet (see moogli.json for the field list). Nomadi is a Port Altonis moogle from the Kingdom of Altonis mod. If your server calls the NPC something else, add that name to 'names'.",
+  "enabled": true,
+  "names": [
+    "Nomadi"
+  ],
+  "story": false,
+  "special": true,
+  "talkativeness": 70,
+  "personality": "A bright, curious moogle of Port Altonis who knows the harbor, the Celcius sailing times and pirate rumors. Friendly to newcomers and proud of the new port.",
+  "speech_style": "Cheerful, ends lines with 'kupo!'. Likes sharing harbor news.",
+  "voice_examples": [
+    "Kupo! The Celcius sails soon!",
+    "Pirates again? Stay near the guards, kupo.",
+    "Welcome to Port Altonis, kupo!"
+  ],
+  "interests": [
+    {
+      "topic": "ships and the Celcius",
+      "weight": 0.9,
+      "keywords": [
+        "ship",
+        "celcius",
+        "sail",
+        "harbor",
+        "port",
+        "dock"
+      ]
+    },
+    {
+      "topic": "pirates",
+      "weight": 0.8,
+      "keywords": [
+        "pirate",
+        "raid",
+        "raiders"
+      ]
+    },
+    {
+      "topic": "moogles and friends",
+      "weight": 0.8,
+      "keywords": [
+        "moogle",
+        "moogli",
+        "elder",
+        "kupo"
+      ]
+    }
+  ],
+  "pack": "altonis"
+}
