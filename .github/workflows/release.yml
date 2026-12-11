@@ -1,0 +1,45 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  zip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build SquadChatter zip
+        run: |
+          set -euo pipefail
+          VER="${GITHUB_REF_NAME#v}"
+          STAGE="SquadChatter-v${VER}"
+          rm -rf "$STAGE"
+          mkdir -p "$STAGE/installer" "$STAGE/docs"
+          cp Install-SquadChatter.bat Uninstall-SquadChatter.bat install.bat LICENSE README.md CHANGELOG.md "$STAGE/"
+          cp -a installer/. "$STAGE/installer/"
+          cp -a squadchatter "$STAGE/squadchatter"
+          cp -a docs/. "$STAGE/docs/"
+          # runtime files are not part of the package
+          find "$STAGE/squadchatter" -type d -name '__pycache__' -print0 | xargs -0r rm -rf
+          find "$STAGE/squadchatter/bridge" -type f ! -name 'README.txt' -delete
+          zip -r "SquadChatter-v${VER}.zip" "$STAGE"
+          echo "ZIP=SquadChatter-v${VER}.zip" >> "$GITHUB_ENV"
+      - name: Pick release notes
+        run: |
+          set -euo pipefail
+          if [ -f "docs/release-notes/${GITHUB_REF_NAME}.md" ]; then
+            cp "docs/release-notes/${GITHUB_REF_NAME}.md" release-notes.md
+          else
+            printf 'Squad Chatter %s\n\nSee CHANGELOG.md.\n' "${GITHUB_REF_NAME}" > release-notes.md
+          fi
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: SquadChatter-v*.zip
+          body_path: release-notes.md
+          fail_on_unmatched_files: true
