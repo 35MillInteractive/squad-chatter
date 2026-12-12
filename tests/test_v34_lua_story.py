@@ -84,7 +84,7 @@ check("duplicate 0x056 not re-sent", sum(1 for e in ql if e["ptype"] == 0xFFFF) 
 check("qlog hex is the 32 bytes from 0x04", all(len(e["hex"]) == 64 for e in ql), [len(e["hex"]) for e in ql])
 check("0x057 forwarded with weather id and vana time", any(e["id"] == 6 and e["tp"] == 725 for e in wx), wx)
 check("weather deduped within a Vana'diel hour, new weather sent", len(wx) == 2 and wx[-1]["id"] == 12, wx)
-check("addon version bumped", "0.3.4" in open(os.path.join(DST, "squadchatter.lua")).read().split("addon.version")[1][:20])
+check("addon version bumped", "4.0.0" in open(os.path.join(DST, "squadchatter.lua")).read().split("addon.version")[1][:20])
 check("help mentions /sc story", "/sc story" in open(os.path.join(DST, "squadchatter.lua")).read())
 # bridge decodes exactly what the addon sent
 sys.path.insert(0, SRC)

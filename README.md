@@ -1,8 +1,30 @@
-# Squad Chatter
+# Squad Chatter 4.0
 
-Your FFXI Forever Squad talks back in the party log. Squad Chatter is an Ashita v4 addon plus a small Python bridge on your PC. Lines come from a local [Ollama](https://ollama.com) model (default `llama3.2:3b`), from hand-written scenes, or from both. No accounts. No internet while you play.
+An optional pack for **XI Forever Offline 0.4.22**. Forever now ships its own squad chat. Squad Chatter can run the whole conversation, or sit beside Forever and add only the pieces Forever does not have. In-game testing found the first way works better.
 
-It is built for **XI Forever Offline**, the offline single-player 75-cap FFXI kit. A normal Forever install never sees the Kingdom of Altonis pack. That pack loads only when the Altonis mod is detected (or you turn it on).
+## Two ways to play
+
+**1. Full Squad Chatter (recommended).** In the Forever launcher, turn off **Squad mates talk** (RULES > AI CHAT). Quit the game first if it is open, then start Forever again, so `squad_chat.py` is not left running. Squad Chatter then handles party replies, chime-ins, emotes, skillchain callouts, and the extras below.
+
+**2. Extras only.** Leave **Squad mates talk** on. Forever keeps party chat, including written-lines mode. Squad Chatter steps aside in party, so you do not hear two answers, and adds only the extras. A leftover `squad_chat.py` still counts as Forever's chat until it exits.
+
+## Extras
+
+When Forever's **Squad mates talk** switch is on (`rates.json` key `squad_chat`, the default), Forever owns party chat. This pack then stays out of that channel: no second answer, no second emote reaction, no skillchain line on top of theirs.
+
+What this pack still adds:
+
+- A quiet **linkshell** (Moogle Brigade). Rarer than party chat, and never during a fight.
+- **Guest NPCs** you walk up to (say chat, not party).
+- **Scripted scenes.** Narration and NPC lines still play. A scene line that would be a squad mate in party chat is skipped while Forever owns that channel.
+- **`/sc story`**, a readout of the quest and mission log from the client's own packets. Forever's tale keeper already knows your **missions** (the server sends them). It does not show this panel, and its story line is missions, not quests.
+- **`/sc talk`** saves talkativeness on this pack's overlay. Forever's own chat keeps using the number on the mate's sheet in the launcher.
+
+When `squad_chat` is off **and** `squad_chat.py` is not running, this pack may speak in party again, the way 3.4 did. Forever can still show built-in server lines. `native_squad_ignore` in `config.json` filters those.
+
+The model here stays **`llama3.2:3b`**. Forever's sidecar uses `gemma4:12b` (about 8 GB of video memory). A second large model would fight that one. Linkshell, guest, and scene lines are short, so the small model is the right one.
+
+No accounts. No internet while you play. Squad files are read from Forever and never written back. Your extras stay in `squad/overlay/`. A normal Forever install never sees the Kingdom of Altonis pack. That pack loads only when the Altonis mod is detected. It adds no Altonis weapon skills. Relic and mythic weapon skills stay opt-in on each sheet's `ws` list.
 
 ```
 Ashita addon (squadchatter.lua)  <-- files in bridge\ -->  Python bridge  <-->  local Ollama
@@ -10,7 +32,7 @@ Ashita addon (squadchatter.lua)  <-- files in bridge\ -->  Python bridge  <-->  
 
 ## What it looks like
 
-Say hello in party chat and the mates who are actually with you answer, in a chain:
+A group hello in party chat lines the mates up:
 
 ![Party chat: the player says hey how are yall doing today, and Rinonana and Kade answer in a chain](docs/images/party-chat.png)
 
@@ -22,7 +44,7 @@ The `!squad` line in the first shot is Forever's own command. Squad Chatter igno
 
 ## Features
 
-- **Party chat** with summoned squad mates, in their own voice. Unsummoned mates can be remembered. They never speak, and nobody addresses them as if they were here.
+- **Party chat only when Forever's squad chat is off.** Unsummoned mates never speak in party. When Forever's chat is on, Forever's tale keeper is the director (your story, then the current mission, then the zone, then interests, and never a future mission).
 - **Three modes:** `ai`, `script` (no model at all), or `mixed` (scenes when they trigger, AI the rest of the time).
 - **Tale Keeper.** Topic order is your story, then your current mission or quest, then the zone, then personal interests.
 - **Group replies.** "y'all", "everyone", "you two", and a plain hello line up who answers, and later mates hear what was just said.
@@ -61,7 +83,7 @@ Details of what the script does, and how to remove it, are in the installer itse
 3. Double-click `squadchatter\start_bridge.bat` and leave that window open while you play.
 4. In game: `/addon load squadchatter`
    To load it every time, add that same line to `Ashita\scripts\xiforever.txt`.
-5. Try `/sc say hello everyone`
+5. In party chat, say hello. With Forever's squad chat on, Forever's mates answer. `/sc say` is for when that switch is off. `/sc ls list` and `/sc story` are the extras.
 
 Upgrading by hand: close the bridge and unload the addon, replace the `.lua` and `.py` files and `data\`, and **keep** your `config.json`, `squad\*.json`, `story\`, and `linkshell\members\`. New config keys are optional; missing ones use the defaults in the bridge.
 
@@ -69,7 +91,7 @@ Upgrading by hand: close the bridge and unload the addon, replace the `.lua` and
 
 1. The bridge window should say the model is OK, or tell you the exact `ollama pull` to run. Script mode does not need Ollama.
 2. In game, `/sc status`. You want a line back from the bridge (mode, model, who is summoned). "No answer from the bridge" means the window is not running.
-3. Summon a squad mate, then either `/sc say hello everyone` or, in party chat, `hey how are yall doing today :)`.
+3. Summon a squad mate and, in party chat, try `hey how are yall doing today :)`. If Forever's squad chat is on, those answers are Forever's. `/sc status` should say this pack is not speaking in party.
 4. `/sc story` prints the focus: your notes, the mission log, the zone.
 5. `/sc who` lists enabled sheets and how talkative each one is.
 

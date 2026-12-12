@@ -16,3 +16,4 @@ Build helpers for the data tables (v3work/build_sc_data.py, build_archetypes.py)
   test_v34_lua_story.py       v3.4 real Lua addon forwards 0x056/0x057 (deduped) and the bridge decodes them
   _v34_fixture.py             shared fixture for the v3.4 tests
 Known pre-existing failures (also in v3.3): test_logic 'scenes parsed','say trigger case-insens'; test_v2_logic 'guest sheets loaded','Moogli matched its sheet'; e2e_v3 'player WS (packet 0x028) -> callout ...'.
+test_v40_stepaside.py is the 4.0 check that Forever's party chat is not doubled (rates.json squad_chat / squad_chat_written, and a running squad_chat.py).

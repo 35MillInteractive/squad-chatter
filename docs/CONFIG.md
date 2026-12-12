@@ -35,7 +35,7 @@ Local model. Nothing here is an account or a remote key.
 | Key | Default | Meaning |
 |---|---|---|
 | `url` | `http://localhost:11434` | Ollama's own API. |
-| `model` | `llama3.2:3b` | Any model from `ollama list`. |
+| `model` | `llama3.2:3b` | Kept on the small model on purpose. Forever's sidecar uses `gemma4:12b` (about 8 GB). This pack's linkshell, guest, and scene lines should not load a second large model. |
 | `keep_alive` | `30m` | How long Ollama keeps the model loaded. |
 | `num_predict` | `120` | Max tokens for one reply. 120 is enough for one or two sentences. |
 | `temperature` | `0.8` | Higher is more varied. |
@@ -173,8 +173,8 @@ Reads XI Forever's launcher files. It does not open the database and it does not
 | `enabled` | `true` | `false` stops sync. |
 | `character` | `""` | Empty or `auto`: the newest `backups/squads/auto/<Name>/*.xisquad`. A name pins that character's folder. |
 | `path` | `""` | Optional file or folder of generic JSON or Lua, instead of the real layout. Empty uses auto-detect. |
-| `native_ai_chat` | `auto` | `auto` reads `rates.json` key `squad_chat`. `on` or `off` forces it. |
-| `respect_native_ai_chat` | `true` | When Forever's AI chat is on, defer ambient lines, ignore that chat's say lines, and do not repeat a line it just said. |
+| `native_ai_chat` | `auto` | `auto` reads `rates.json` `squad_chat` (and notices `squad_chat.py`). `on` or `off` forces it. `squad_chat_written` true does not turn this off: canned lines are still Forever's party chat. |
+| `respect_native_ai_chat` | `true` | When Forever owns party chat, this pack does not put a squad mate in party (replies, idle, emotes, skillchain callouts, scene lines from mates). Guest say-lines, narration, and the linkshell still go out. A mate's party or say line is remembered and not treated as you talking. |
 | `talk_scale` | `50` | Forever stores talkativeness as about 0.2 to 3.0. The bridge does `value * talk_scale`, clamped to 0-100. 1.0 becomes 50. 0.2 becomes 10. 3.0 becomes 100. |
 
 Not in the shipped file, applied when missing:

@@ -98,6 +98,7 @@ br.running = True
 threading.Thread(target=br.scheduler_loop, daemon=True).start()
 br.player = "Cassidy"; br.zone_name = "Selbina"; br.speech_end = 0
 br.greet_last.clear()
+br.fsync.native_on = False   # party greetings are ours only while Forever's squad chat is off
 br.forever_greeting("level", "Kade")
 time.sleep(4)
 check("level greeting uses Forever line with tokens filled", any(t == "Stronger now, Cassidy, here in Selbina." for _, _, t in out), out)
@@ -105,8 +106,9 @@ out.clear(); br.greet_last.clear(); br.speech_end = 0
 br.forever_greeting("ws", "Kade")
 time.sleep(4)
 check("ws greeting has no raw tokens", out and "{" not in out[0][2] and out[0][2].startswith("WAR power!"), out)
+br.fsync.native_on = True   # swallow tests below; greetings above use a mocked raw_emit
 
-# ---- native AI chat: ignore its say lines, dedupe identical line
+# ---- native AI chat: ignore its party and say lines, dedupe identical line
 br2 = br
 seen = []
 br2.native_lines = []
@@ -114,7 +116,7 @@ handled = br2.native_say_line({"ch": "say", "who": "Kade", "self": False, "text"
 check("native say line from a mate is swallowed", handled is True)
 check("same speaker+text within window is a duplicate", br2.native_dup("Kade", "Hmph.") and not br2.native_dup("Kade", "Other."))
 check("player's own say is not swallowed", br2.native_say_line({"ch": "say", "who": "Cassidy", "self": True, "text": "hi"}) is False)
-check("party chat is not swallowed", br2.native_say_line({"ch": "party", "who": "Kade", "self": False, "text": "x"}) is False)
+check("party chat from a mate is swallowed (Forever 0.4.22 speaks in party)", br2.native_say_line({"ch": "party", "who": "Kade", "self": False, "text": "x"}) is True)
 check("native answered-since detection", br2.native_answered_since(br2.native_last - 1) and not br2.native_answered_since(br2.native_last + 1))
 
 # ---- status
@@ -129,7 +131,11 @@ cfg["forever_sync"] = {"native_ai_chat": "off"}; json.dump(cfg, open(cfgp, "w"))
 check("native_ai_chat off override -> no deferral", not mk().ambient_deferred())
 json.dump({"squad_chat": False}, open(os.path.join(GAME, "rates.json"), "w"))
 cfg["forever_sync"] = {}; json.dump(cfg, open(cfgp, "w"))
-check("rates.json squad_chat false -> native off", not mk().ambient_deferred())
+# The file pretends squad_chat.py is running (line above). A live sidecar still owns party chat
+# even if the switch was just turned off, so the two never talk at once.
+check("rates.json squad_chat false but sidecar still running => still step aside", mk().ambient_deferred())
+F.process_running = lambda *a, **k: False
+check("rates.json squad_chat false and sidecar stopped => pack may speak", not mk().ambient_deferred())
 # other character folder
 bk2 = os.path.join(GAME, "backups", "squads", "auto", "Other"); os.makedirs(bk2)
 p2 = os.path.join(bk2, "Other-squad-20261211-120000.xisquad")

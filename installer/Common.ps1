@@ -118,7 +118,7 @@ function Select-ForeverFolder {
 
 function Get-Blockers {
     $bad = New-Object System.Collections.Generic.List[string]
-    $names = @('pol', 'xiloader', 'ashita', 'ffxi', 'ffximain')
+    $names = @('pol', 'xiloader', 'ashita', 'ffxi', 'ffximain', 'xi forever offline', 'xi_forever_offline')
     foreach ($p in @(Get-Process -ErrorAction SilentlyContinue)) {
         $pn = $p.ProcessName.ToLowerInvariant()
         if ($names -contains $pn) {
@@ -140,6 +140,11 @@ function Get-Blockers {
         $cmd = [string]$c.CommandLine
         if ($n -match '^(python|pythonw|py)(\.exe)?$' -and $cmd -match 'squadchatter_bridge\.py') {
             $bad.Add(("{0} pid {1} is running squadchatter_bridge.py" -f $n, $c.ProcessId))
+        }
+        # The kit launcher is launcher.ps1 or "XI Forever Offline.exe" (process name checked above).
+        # Do not match the install path: it often contains "XI Forever Offline".
+        if ($cmd -match '(^|[\\/])launcher\.ps1(\s|''|"|$)') {
+            $bad.Add(("{0} pid {1} is running the XI Forever launcher" -f $n, $c.ProcessId))
         }
     }
     return @($bad | Select-Object -Unique)
