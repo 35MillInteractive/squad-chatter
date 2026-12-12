@@ -29,7 +29,7 @@ import traceback
 import urllib.error
 import urllib.request
 
-VERSION = "0.3.4"
+VERSION = "4.0.0"
 
 # --------------------------------------------------------------------------- paths
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -1120,6 +1120,10 @@ class Bridge:
             if sm is not None and (not sm.enabled or self.is_template(sm) or not self.is_present(sm)):
                 log("(skipped: %s is not summoned right now) %s" % (sm.name, text))
                 return
+        # Forever 0.4.22 owns party chat for squad mates. Guests (say), narration, and the linkshell stay.
+        if kind in ("party", "emote") and self.party_step_aside():
+            log("(step aside: Forever owns party chat) %s: %s" % (speaker or kind, text))
+            return
         if kind == "party" and self.native_dup(speaker, text):
             log("(skipped: Forever's AI chat just said this) %s: %s" % (speaker, text))
             return
@@ -1484,11 +1488,19 @@ class Bridge:
             self.forever_sync_now("party list levels")
 
     def native_active(self):
-        return bool(self.fsync and self.fsync.native_on and self.fsync.cfg.get("respect_native_ai_chat", True))
+        return bool(self.fsync and self.fsync.owns_party() and self.fsync.cfg.get("respect_native_ai_chat", True))
+
+    def party_step_aside(self):
+        """Do not put a squad mate's line in party chat. Forever 0.4.22 already does that."""
+        return self.native_active()
 
     def native_say_line(self, ev):
-        """A say-chat line spoken by a squad mate while Forever's own AI chat is on: remember it, never treat it as input."""
-        if not self.native_active() or ev.get("self") or ev.get("ch") != "say":
+        """A party or say line from a squad mate while Forever owns party chat.
+
+        Forever 0.4.22 prints mate lines in party chat (the sidecar writes SAY, the server shows it as party).
+        Remember it, and never treat it as the player talking.
+        """
+        if not self.party_step_aside() or ev.get("self") or ev.get("ch") not in ("say", "party"):
             return False
         who = str(ev.get("who", ""))
         if not who or not self.find_member(who, True):
@@ -2151,6 +2163,14 @@ class Bridge:
             if gts:
                 self.guest_reply_to_player(text, gts)
                 return
+        if self.party_step_aside():
+            if broadcast:
+                why = self.fsync.native_why if self.fsync else "Forever squad chat is on"
+                self.say_sys("Forever owns party chat right now (%s). Talk in party chat and Forever's mates answer. "
+                             "This pack still does the linkshell, guest NPCs, and scene lines that are not a mate in party." % why)
+            else:
+                log("(step aside: Forever owns party chat) %s" % text)
+            return
         if not (addressed or broadcast or group) and now() < self.scene_end:
             return          # let a scripted scene breathe; but anything aimed at the squad always gets an answer
         if group:
@@ -2280,6 +2300,9 @@ class Bridge:
     def on_emote(self, ev):
         ec = self.ecfg()
         if not ec.get("enabled", True) or not self.enabled:
+            return
+        if self.party_step_aside():
+            log("(step aside: Forever reacts to emotes) %s" % ascii_chat(ev.get("text", ""))[:80])
             return
         text = ascii_chat(re.sub(r"\x7f.", "", ev.get("text", "")))
         parsed = self.parse_emote(text)
@@ -2720,6 +2743,8 @@ class Bridge:
                     else:
                         self.set_talk(m, lvl, "command")
                         S("%s is now %s (%d)." % (m.name, mood_label(lvl), lvl))
+                        if self.party_step_aside():
+                            S("Saved on this pack's overlay. While Forever's squad chat is on, its mates use the talkativeness on their Forever sheet (launcher Personality), not this number.")
             elif verb == "mood":
                 a = rest.split()
                 if len(a) != 2 or a[1].lower() not in PRESETS:

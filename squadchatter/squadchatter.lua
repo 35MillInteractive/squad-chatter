@@ -14,8 +14,8 @@
 
 addon.name    = 'squadchatter';
 addon.author  = 'Eric Tapia / 35 Mill Interactive';
-addon.version = '0.3.4';
-addon.desc    = 'Lets your Squad talk back: bridges chat/events to a local Ollama model and scripted scenes.';
+addon.version = '4.0.0';
+addon.desc    = 'Extras pack for XI Forever 0.4.22 squad chat: linkshell, guests, scenes. Party lines stay with Forever when its squad chat is on.';
 addon.link    = '';
 
 local bit = require('bit');
@@ -865,7 +865,7 @@ ashita.events.register('load', 'squadchatter_load', function ()
     if f ~= nil then sc.in_offset = f:seek('end') or 0; f:close(); end
 
     sc.hello_sent = false;
-    sys('Loaded. Start the bridge with start_bridge.bat, then try:  /sc say hello everyone   (/sc help)');
+    sys('Squad Chatter 4.0 extras loaded. When Forever squad chat is on, talk in party chat (Forever answers). /sc help');
 end);
 
 ashita.events.register('unload', 'squadchatter_unload', function ()

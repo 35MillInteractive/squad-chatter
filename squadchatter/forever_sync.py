@@ -412,6 +412,8 @@ class ForeverSync:
         self.last_poll = 0.0
         self.status = "not run yet"
         self.native_on = False
+        self.native_why = "not checked yet"
+        self.native_written = False
         self.synced = []
         self.greetings = {}       # lower name -> {called/level/ko/ws: [lines]}
         self.real = False
@@ -691,20 +693,7 @@ class ForeverSync:
             self.status = "error (%s)" % e
             return False
         self.files = files
-        mode = str(self.cfg.get("native_ai_chat", "auto")).lower()
-        if mode == "on":
-            self.native_on = True
-        elif mode == "off":
-            self.native_on = False
-        elif getattr(self, "real", False):
-            # rates.json says the world preset has squad chat; also check the process if we can tell
-            self.native_on = bool(native)
-            if self.native_on:
-                run = self.process_state()
-                if run is False:
-                    self.native_on = False
-        else:
-            self.native_on = bool(native)
+        self._apply_native(native)
         if not files:
             self.status = "no Forever squad data found"
             return False
@@ -763,14 +752,61 @@ class ForeverSync:
             self.proc_cache = (t, process_running(str(self.cfg.get("native_process", "squad_chat.py"))))
         return self.proc_cache[1]
 
+    def _apply_native(self, rates_flag):
+        """Who owns party chat. Forever 0.4.22's sidecar (squad_chat.py) speaks for mates in party.
+
+        Step aside when the switch is on, or when that process is actually running.
+        squad_chat_written still counts as Forever's chat: those are canned party lines, not ours.
+        An explicit forever_sync.native_ai_chat of on or off overrides the files (used by tests).
+        """
+        mode = str(self.cfg.get("native_ai_chat", "auto")).lower()
+        proc = self.process_state() if mode == "auto" else None
+        written = None
+        if mode == "auto" and getattr(self, "real", False):
+            root = self.root_fn() if self.root_fn else None
+            if root:
+                written = read_squad_rates(root, self.cfg.get("rates_file", "rates.json")).get("squad_chat_written")
+        self.native_written = bool(written)
+        if mode == "on":
+            self.native_on = True
+            self.native_why = "forever_sync.native_ai_chat is on"
+        elif mode == "off":
+            self.native_on = False
+            self.native_why = "forever_sync.native_ai_chat is off"
+        elif proc is True:
+            self.native_on = True
+            self.native_why = "squad_chat.py is running"
+        elif rates_flag is True:
+            self.native_on = True
+            self.native_why = "rates.json squad_chat is on (%s)" % ("written lines" if written else "AI")
+        elif rates_flag is False:
+            self.native_on = False
+            self.native_why = "rates.json squad_chat is off"
+        elif proc is False:
+            self.native_on = False
+            self.native_why = "no squad_chat setting and the sidecar is not running"
+        elif self.real:
+            # Forever 0.4.22 defaults the switch to true when rates.json has no opinion.
+            self.native_on = True
+            self.native_why = "Forever layout found; squad_chat defaults on"
+        else:
+            self.native_on = bool(rates_flag)
+            self.native_why = "generic squad data"
+
+    def owns_party(self):
+        """Forever's mates are the ones who speak in party chat."""
+        return bool(self.native_on)
+
     def defer_ambient(self):
-        return bool(self.cfg.get("respect_native_ai_chat", True)) and self.native_on and \
+        return bool(self.cfg.get("respect_native_ai_chat", True)) and self.owns_party() and \
             str(self.cfg.get("native_ambient", "defer")).lower() == "defer"
 
     def summary(self):
         s = "Forever sync: %s" % self.status
-        if self.native_on:
-            s += " | Forever AI chat ON" + (" (ambient lines deferred)" if self.defer_ambient() else "")
+        if self.owns_party():
+            s += " | Forever squad chat ON (%s); this pack does not speak in party" % self.native_why
+        else:
+            s += " | Forever squad chat off; this pack may speak in party"
         return s
 
 
@@ -890,12 +926,8 @@ def read_greetings(root, greetings_file):
     return out
 
 
-def read_rates_flag(root, rates_file):
-    """rates.json 'squad_chat': True/False, or None if unknown."""
-    j = _rj(os.path.join(root, rates_file))
-    if not isinstance(j, dict):
-        return None
-    v = _get_ci(j, "squad_chat")
+def _rate_flag(data, key):
+    v = _get_ci(data, key) if isinstance(data, dict) else None
     if isinstance(v, bool):
         return v
     if isinstance(v, (int, float)):
@@ -903,6 +935,19 @@ def read_rates_flag(root, rates_file):
     if isinstance(v, str):
         return v.strip().lower() in ("1", "true", "on", "yes")
     return None
+
+
+def read_squad_rates(root, rates_file):
+    """rates.json squad_chat and squad_chat_written. A missing key is None, not a guess."""
+    j = _rj(os.path.join(root, rates_file))
+    if not isinstance(j, dict):
+        return {"squad_chat": None, "squad_chat_written": None}
+    return {"squad_chat": _rate_flag(j, "squad_chat"), "squad_chat_written": _rate_flag(j, "squad_chat_written")}
+
+
+def read_rates_flag(root, rates_file):
+    """rates.json 'squad_chat': True/False, or None if unknown."""
+    return read_squad_rates(root, rates_file)["squad_chat"]
 
 
 def process_running(needle="squad_chat.py"):

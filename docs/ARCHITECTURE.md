@@ -1,6 +1,42 @@
 # Architecture
 
-This is the handoff note for integrating Squad Chatter into FFXI Forever. The addon is a thin client. The decisions live in plain Python next to it, on the player's machine. There is no account, no socket between the addon and the bridge, and no database read.
+Squad Chatter 4.0 is an extras pack. XI Forever Offline 0.4.22 already has squad chat: `squad-chat/squad_chat.py` plus `talekeeper.py` (that file credits Eric Tapia / 35 Mill Interactive). The sidecar's default model is `gemma4:12b`. `MAX_SLOTS` is 18 and is roster space, not how many speak at once. `MAX_ACTIVE` is 5. The launcher switches are `rates.json` `squad_chat` (default true) and `squad_chat_written` (default false). Mates speak in **party** chat. The server writes `SAY` lines from the sidecar into that channel.
+
+This pack does not edit Forever's files, does not patch the server, and does not replace that tale keeper while it is running.
+
+## What Forever already does (this pack steps aside)
+
+Verified against the 0.4.22 kit snapshot (`squad_chat.py`, `talekeeper.py`, `launcher_core.py`, `launcher_settings.py`):
+
+| Forever already | Where |
+|---|---|
+| Party answers, including a line that names a mate, a question, and "hey all" chains | `handle_chat`, `talekeeper.plan_chain` |
+| Only summoned mates speak; a reply that talks to someone who is away is refused | `active_profiles`, `addresses_absent` |
+| Topic order: your notes, then the current mission, then the zone, then interests. Never a mission you have not reached | `talekeeper.pick_topic`, `spoiled`. Missions arrive on the server `STORY` line |
+| Emote reactions | `EMOTE` line, `emote_event` |
+| Weapon-skill reactions in a fight | `ACT` kind `ws` (a short reaction, not this pack's template engine) |
+| Talkativeness on the mate sheet, scale 0.2–3.0 | `talkativeness()` |
+| Idle lines, crosstalk, journal, `/p !note` | `squad_chat.py` |
+| Written lines with no model | `squad_chat_written` starts the sidecar with `--stub` |
+
+Not in that sidecar, so this pack keeps them: scripted scene files, guest NPCs, the fake linkshell, a client `/sc story` panel (Forever's `STORY` line is missions, not the quest bitfield), and `/sc talk` as an overlay value. There is no `/sc say` on the server. Talking in party chat is how you address Forever's mates. `/sc say` here only speaks when Forever's chat is off.
+
+## How double talk is prevented
+
+`forever_sync.owns_party()` is true when any of these is true:
+
+1. `forever_sync.native_ai_chat` is `on` (a manual override), or
+2. `squad_chat.py` is running, or
+3. `rates.json` `squad_chat` is true (AI or written lines), or
+4. the Forever layout is present and `rates.json` has no opinion. 0.4.22 defaults the switch to on.
+
+It is false when the override is `off`, or when `squad_chat` is false **and** the sidecar is not running.
+
+While it is true, `raw_emit` drops `party` and `emote` lines, `on_emote` does not ask the model, and a party line you type does not get a mate reply from this pack. `say` (guests and NPC scene lines), `narr`, and `ls14` still go out. Incoming party lines from a mate are remembered and are not treated as you speaking. The same check used to look only at say chat, which missed Forever, because Forever speaks in party.
+
+This pack never writes `rates.json`, `squad-chat/mates`, or `squad-chat/story/notes.md`.
+
+The addon is a thin client for the extras. The decisions live in plain Python next to it, on the player's machine. There is no account, no socket between the addon and the bridge, and no database read.
 
 Created by Eric Tapia / 35 Mill Interactive. The squad roster, the client, and the launcher files belong to Forever (Hurami).
 

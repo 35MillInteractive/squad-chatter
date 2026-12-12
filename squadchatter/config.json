@@ -51,7 +51,7 @@
   "ollama": {
     "url": "http://localhost:11434",
     "model": "llama3.2:3b",
-    "_model": "Any model you have pulled. Smaller = faster, e.g. llama3.2:3b or qwen2.5:3b. Run  ollama list  to see yours.",
+    "_model": "Any model you have pulled. Squad Chatter 4.0 keeps llama3.2:3b. Forever's own sidecar uses gemma4:12b (about 8 GB). This pack stays on the small model so linkshell, guest, and scene lines do not load a second large model next to Forever.",
     "keep_alive": "30m",
     "num_predict": 120,
     "temperature": 0.8,
@@ -140,7 +140,7 @@
     "install_root": ""
   },
   "forever_sync": {
-    "_help": "Reads XI Forever's own Squad data (read-only, never the database) and refreshes squad sheets: squad-chat\\mates\\*.json (personality; mates\\mine overrides), squad-data\\squad_greetings_user.json, newest backups\\squads\\auto\\<Character>\\*.xisquad (jobs/levels/roles), rates.json squad_chat (Forever's own AI chat). enabled: true or false. character: empty or 'auto' picks the newest backup folder; set a character name to pin one. path: optional generic JSON/Lua file instead. Your own extras stay in squad\\overlay\\.",
+    "_help": "Reads XI Forever's squad files read-only (never the database, never written back). Sheets refresh from squad-chat\\mates (mates\\mine wins), squad-data\\squad_greetings_user.json, and the newest backups\\squads\\auto\\<Character>\\*.xisquad. rates.json squad_chat (default on in Forever 0.4.22) means Forever owns party chat, including when squad_chat_written is on (canned lines). This pack then does not speak in party. character: empty or auto = newest backup. Your extras stay in squad\\overlay\\.",
     "enabled": true,
     "character": "",
     "path": "",

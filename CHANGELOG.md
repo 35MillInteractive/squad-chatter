@@ -1,5 +1,32 @@
 # SquadChatter changelog
 
+## v4.0.0 (extras pack for Forever 0.4.22)
+
+Squad Chatter no longer tries to be Forever's party chat. Forever 0.4.22 ships that (`squad-chat/squad_chat.py`, default model `gemma4:12b`, `MAX_SLOTS` 18 as roster space, `MAX_ACTIVE` 5). This pack adds what that sidecar does not do.
+
+Kept:
+
+- Linkshell chatter (Moogle Brigade): rarer than party, never in battle.
+- Guest NPCs.
+- Scripted scenes. While Forever owns party chat, a mate's party line inside a scene is not printed. Narration and NPC lines still are.
+- `/sc story` and `/sc story add` for this pack's notes. Forever's own notes are `/p !note` and `squad-chat/story/notes.md`. This pack does not write those files.
+- `/sc talk` and the other sheet commands, stored on the overlay. Forever's chat keeps the talkativeness on the launcher sheet.
+- `/sc say` only when Forever's squad chat is off. When it is on, the command tells you to talk in party chat instead.
+- Altonis content pack, still auto-detected, still no Altonis weapon skills. Relic and mythic callouts stay opt-in via each sheet's `ws` list, and only when this pack is allowed to speak in party.
+- The small model `llama3.2:3b`.
+
+Deferred to Forever (not spoken by this pack while `rates.json` `squad_chat` is on, or while `squad_chat.py` is running):
+
+- Party replies, group chains, idle chatter, and chime-ins. Forever already answers party chat, including "hey all".
+- Emote reactions. Forever handles `EMOTE`.
+- Skillchain and weapon-skill party callouts. Forever's sidecar reacts to weapon skills (`ACT ws`). The patch notes also describe burst callouts. Stacking ours on top would be a second line.
+- Tale-keeper topic choice for party ambient. Forever's `talekeeper.py` already uses your story, then the current mission, then the zone, then interests, and refuses a mission you have not reached. Mission names come from the server `STORY` line, not from us.
+- Talkativeness that Forever reads. That number lives on Forever's mate sheet. We do not edit it.
+
+`squad_chat_written` (canned lines, no model) is still Forever's party chat. This pack steps aside for that too.
+
+If the switch is off and the sidecar is not running, party lines from this pack come back.
+
 ## v3.4.0 (public release)
 
 Public packaging of Squad Chatter v3.4. The Ashita addon still reports version `0.3.4`.

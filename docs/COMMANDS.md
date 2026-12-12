@@ -1,6 +1,12 @@
 # Commands
 
-Every command below is implemented in `squadchatter/squadchatter.lua` (the Ashita addon) and `squadchatter/squadchatter_bridge.py` (and `ls_engine.py` / `sc_engine.py` for the linkshell and skillchain subcommands). `/sc` and `/squadchatter` are the same command. The addon swallows the line so the game does not also try to run it.
+Squad Chatter 4.0 is an extras pack on top of XI Forever Offline 0.4.22. `/sc` and `/squadchatter` are the same command. The addon swallows the line so the game does not also try to run it.
+
+**While Forever's squad chat is on** (`rates.json` `squad_chat`, or `squad_chat.py` is running, including written-lines mode), these do **not** put a squad mate in party chat: `/sc say`, party-chat replies, emote reactions, skillchain callouts, and a scene line whose speaker is a summoned mate. `/sc say` tells you to talk in party chat instead. Forever answers there. The linkshell, guest NPCs, narration, and `/sc story` still work.
+
+**While that switch is off and the sidecar is not running**, party commands work as they did in 3.4.
+
+Every command below is implemented in `squadchatter/squadchatter.lua` and `squadchatter/squadchatter_bridge.py` (and `ls_engine.py` / `sc_engine.py` for the linkshell and skillchain subcommands).
 
 Typing `/sc` or `/sc help` prints the short list from the addon. Anything the addon does not handle itself is sent to the bridge as `t: "cmd"`.
 
