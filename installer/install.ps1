@@ -106,23 +106,43 @@ function Install-Autoload {
     $scripts = Join-Path (Join-Path $Root 'Ashita') 'scripts'
     New-Item -ItemType Directory -Force -Path $scripts | Out-Null
     $file = Join-Path $scripts 'xiforever.txt'
+    $comment = '# SquadChatter (local squad dialogue bridge)'
     $line = '/addon load squadchatter'
-    if (Test-Path -LiteralPath $file) {
-        $raw = [System.IO.File]::ReadAllText($file)
-        if ($raw -match '(?im)^\s*/addon\s+load\s+squadchatter\s*$') {
-            Write-Ok 'Ashita\scripts\xiforever.txt already loads squadchatter.'
-            return
-        }
-        $bak = Backup-File $file
-        Write-Ok ("Backed up the startup script to {0}" -f $bak)
-        if ($raw.Length -gt 0 -and -not $raw.EndsWith("`n")) { $raw += "`r`n" }
-        $raw += $line + "`r`n"
-        $utf8 = New-Object System.Text.UTF8Encoding $false
-        [System.IO.File]::WriteAllText($file, $raw, $utf8)
-    } else {
-        $utf8 = New-Object System.Text.UTF8Encoding $false
-        [System.IO.File]::WriteAllText($file, ($line + "`r`n"), $utf8)
+    $utf8 = New-Object System.Text.UTF8Encoding $false
+    if (-not (Test-Path -LiteralPath $file)) {
+        [System.IO.File]::WriteAllText($file, ($comment + "`r`n" + $line + "`r`n"), $utf8)
+        Write-Ok ("Added '{0}' to {1}" -f $line, $file)
+        return
     }
+    $raw = [System.IO.File]::ReadAllText($file)
+    $hasLoad = $raw -match '(?im)^\s*/addon\s+load\s+squadchatter\s*$'
+    $hasComment = $raw -match '(?im)^\s*#\s*SquadChatter\s+\(local squad dialogue bridge\)\s*$'
+    if ($hasLoad -and $hasComment) {
+        Write-Ok 'Ashita\scripts\xiforever.txt already loads squadchatter.'
+        return
+    }
+    $bak = Backup-File $file
+    Write-Ok ("Backed up the startup script to {0}" -f $bak)
+    $nl = if ($raw -match "`r`n") { "`r`n" } else { "`n" }
+    if (-not $hasLoad) {
+        if ($raw.Length -gt 0 -and -not $raw.EndsWith("`n")) { $raw += $nl }
+        if (-not $hasComment) { $raw += $comment + $nl }
+        $raw += $line + $nl
+    } else {
+        # Put the comment on the line above the load command. Split on CR LF so a trailing CR is not left on the load line.
+        $parts = [regex]::Split($raw, "\r\n|\n")
+        $list = New-Object System.Collections.Generic.List[string]
+        $done = $false
+        foreach ($part in $parts) {
+            if (-not $done -and $part -match '^\s*/addon\s+load\s+squadchatter\s*$') {
+                [void]$list.Add($comment)
+                $done = $true
+            }
+            [void]$list.Add($part)
+        }
+        $raw = [string]::Join($nl, $list.ToArray())
+    }
+    [System.IO.File]::WriteAllText($file, $raw, $utf8)
     Write-Ok ("Added '{0}' to {1}" -f $line, $file)
 }
 
@@ -146,25 +166,49 @@ function Install-Shortcut {
     $null = Start-Process -FilePath 'ie4uinit.exe' -ArgumentList '-show' -WindowStyle Hidden -ErrorAction SilentlyContinue
 }
 
+function Invoke-Native {
+    # Run a program with each argument as its own argv element. Do not put quotes inside an argument:
+    # Windows PowerShell 5.1 strips them when it builds the native command line, which turned
+    # `py -3 -c "import sys; print(...)"` into a Python SyntaxError and aborted the installer.
+    param([string]$Exe, [string[]]$ArgumentList)
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    $code = 1
+    $text = ''
+    try {
+        $lines = @(& $Exe @ArgumentList 2>&1 | ForEach-Object { "$_" })
+        $code = $LASTEXITCODE
+        if ($null -eq $code) { $code = 0 }
+        $text = ($lines -join "`n").Trim()
+    } catch {
+        $text = $_.Exception.Message
+        $code = 1
+    } finally {
+        $ErrorActionPreference = $prev
+    }
+    return @{ Code = [int]$code; Text = $text }
+}
+
 function Find-Python {
+    # `--version` prints "Python 3.14.7". No -c script, so no embedded quotes.
     $candidates = @(
-        @{ Exe = 'py'; Prefix = @('-3') },
-        @{ Exe = 'python'; Prefix = @() },
-        @{ Exe = 'python3'; Prefix = @() }
+        @{ Name = 'py'; Prefix = @('-3') },
+        @{ Name = 'python'; Prefix = @() },
+        @{ Name = 'python3'; Prefix = @() }
     )
     foreach ($c in $candidates) {
-        $cmd = Get-Command $c.Exe -ErrorAction SilentlyContinue
-        if (-not $cmd) { continue }
-        $args = @($c.Prefix) + @('-c', 'import sys; print("%d.%d" % sys.version_info[:2])')
-        $out = & $c.Exe @args 2>$null
-        if ($LASTEXITCODE -ne 0 -or -not $out) { continue }
-        $parts = ("$out").Trim().Split('.')
-        if ($parts.Count -lt 2) { continue }
-        $maj = 0; $min = 0
-        [void][int]::TryParse($parts[0], [ref]$maj)
-        [void][int]::TryParse($parts[1], [ref]$min)
-        if ($maj -gt 3 -or ($maj -eq 3 -and $min -ge 8)) {
-            return @{ Exe = $c.Exe; Prefix = $c.Prefix; Version = ("$out").Trim() }
+        $found = Get-Command $c.Name -ErrorAction SilentlyContinue
+        if (-not $found) { continue }
+        $exe = [string]$found.Source
+        if ([string]::IsNullOrWhiteSpace($exe)) { $exe = $c.Name }
+        $result = Invoke-Native -Exe $exe -ArgumentList (@($c.Prefix) + @('--version'))
+        if ($result.Text -match 'Python\s+(\d+)\.(\d+)(?:\.(\d+))?') {
+            $maj = [int]$Matches[1]
+            $min = [int]$Matches[2]
+            if ($maj -gt 3 -or ($maj -eq 3 -and $min -ge 8)) {
+                $ver = if ($Matches[3]) { '{0}.{1}.{2}' -f $maj, $min, $Matches[3] } else { '{0}.{1}' -f $maj, $min }
+                return @{ Exe = $exe; Prefix = $c.Prefix; Version = $ver }
+            }
         }
     }
     return $null
@@ -184,7 +228,12 @@ function Ensure-Python {
         return
     }
     if (-not (Test-Yes 'Install Python 3.12 with winget now?' $Yes)) { return }
-    & winget install --id Python.Python.3.12 -e --accept-package-agreements --accept-source-agreements
+    $wg = [string]$winget.Source
+    if ([string]::IsNullOrWhiteSpace($wg)) { $wg = 'winget' }
+    $installed = Invoke-Native -Exe $wg -ArgumentList @('install', '--id', 'Python.Python.3.12', '-e', '--accept-package-agreements', '--accept-source-agreements')
+    if ($installed.Code -ne 0) {
+        Write-Warn ("winget did not install Python (exit {0}). Install it from https://www.python.org/downloads/ and tick Add python.exe to PATH." -f $installed.Code)
+    }
     Refresh-Path
     $py = Find-Python
     if ($py) { Write-Ok ("Python {0} is ready." -f $py.Version) }
@@ -206,7 +255,12 @@ function Ensure-Ollama {
             return
         }
         if (-not (Test-Yes 'Install Ollama with winget now?' $Yes)) { return }
-        & winget install --id Ollama.Ollama -e --accept-package-agreements --accept-source-agreements
+        $wg = [string]$winget.Source
+        if ([string]::IsNullOrWhiteSpace($wg)) { $wg = 'winget' }
+        $installed = Invoke-Native -Exe $wg -ArgumentList @('install', '--id', 'Ollama.Ollama', '-e', '--accept-package-agreements', '--accept-source-agreements')
+        if ($installed.Code -ne 0) {
+            Write-Warn ("winget did not install Ollama (exit {0}). Install it from https://ollama.com/download" -f $installed.Code)
+        }
         Refresh-Path
         $cmd = Get-Command ollama -ErrorAction SilentlyContinue
         if (-not $cmd) {
@@ -218,16 +272,17 @@ function Ensure-Ollama {
             return
         }
     }
-    $exe = if ($cmd -is [System.IO.FileInfo]) { $cmd.FullName } else { $cmd.Source }
+    $exe = if ($cmd -is [System.IO.FileInfo]) { $cmd.FullName } else { [string]$cmd.Source }
+    if ([string]::IsNullOrWhiteSpace($exe)) { $exe = 'ollama' }
     Write-Ok ("Ollama: {0}" -f $exe)
-    $list = & $exe list 2>&1 | Out-String
-    if ($list -match [regex]::Escape($Model)) {
+    $list = Invoke-Native -Exe $exe -ArgumentList @('list')
+    if ($list.Text -match [regex]::Escape($Model)) {
         Write-Ok ("Model {0} is already installed." -f $Model)
         return
     }
     Write-Step ("Pulling {0}. This can take a few minutes the first time." -f $Model)
-    & $exe pull $Model
-    if ($LASTEXITCODE -eq 0) { Write-Ok ("Pulled {0}." -f $Model) }
+    $pulled = Invoke-Native -Exe $exe -ArgumentList @('pull', $Model)
+    if ($pulled.Code -eq 0) { Write-Ok ("Pulled {0}." -f $Model) }
     else { Write-Warn ("Could not pull {0}. When Ollama is running, run: ollama pull {0}" -f $Model) }
 }
 
@@ -238,7 +293,7 @@ function Show-Next {
     Write-Host '  1. Double-click the desktop shortcut "SquadChatter Bridge" (or start_bridge.bat). Leave that window open.'
     Write-Host '  2. Start XI Forever and log in. The addon loads from Ashita\scripts\xiforever.txt.'
     Write-Host '     If it does not, type:  /addon load squadchatter'
-    Write-Host '  3. Summon a squad mate, then try:  /sc say hello everyone'
+    Write-Host '  3. Summon a squad mate and say hello in party chat. If Forever squad chat is on, Forever answers.'
     Write-Host '  4. /sc status should answer. "No answer from the bridge" means the window is closed.'
     Write-Host ("  Addon folder: {0}" -f $Dest)
     Write-Host ''
@@ -285,8 +340,8 @@ function Main {
         }
     } catch { }
 
-    Ensure-Python ([bool]$AssumeYes)
-    Ensure-Ollama ([bool]$AssumeYes) $model
+    try { Ensure-Python ([bool]$AssumeYes) } catch { Write-Warn ("Python check failed: {0}" -f $_.Exception.Message) }
+    try { Ensure-Ollama ([bool]$AssumeYes) $model } catch { Write-Warn ("Ollama check failed: {0}" -f $_.Exception.Message) }
     Show-Next $dest
 }
 

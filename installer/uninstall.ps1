@@ -27,7 +27,8 @@ function Remove-Autoload {
         return
     }
     $raw = [System.IO.File]::ReadAllText($file)
-    $next = [regex]::Replace($raw, '(?im)^\s*/addon\s+load\s+squadchatter\s*\r?\n?', '')
+    $next = [regex]::Replace($raw, '(?im)^\s*#\s*SquadChatter\s+\(local squad dialogue bridge\)\s*\r?\n?', '')
+    $next = [regex]::Replace($next, '(?im)^\s*/addon\s+load\s+squadchatter\s*\r?\n?', '')
     if ($next -eq $raw) {
         Write-Ok 'The startup script did not load squadchatter.'
         return
