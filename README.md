@@ -1,8 +1,16 @@
 # Squad Chatter 4.0
 
-An optional **extras pack** for **XI Forever Offline 0.4.22**. Forever now ships its own squad chat (`squad-chat/squad_chat.py` and `talekeeper.py`, which credits Eric Tapia / 35 Mill Interactive). That sidecar is what makes your mates talk in **party** chat. This pack does not do that job again.
+An optional pack for **XI Forever Offline 0.4.22**. Forever now ships its own squad chat. Squad Chatter can run the whole conversation, or sit beside Forever and add only the pieces Forever does not have. In-game testing found the first way works better.
 
-When Forever's **Squad mates talk** switch is on (`rates.json` key `squad_chat`, the default), Forever owns party chat. This includes **Squad mates: written lines, no AI** (`squad_chat_written`), which is still Forever speaking, just from canned lines. This pack then stays out of party chat: no second answer, no second emote reaction, no skillchain line on top of theirs. A running `squad_chat.py` counts too, even if the switch was just turned off, so a leftover sidecar and this pack never talk at once.
+## Two ways to play
+
+**1. Full Squad Chatter (recommended).** In the Forever launcher, turn off **Squad mates talk** (RULES > AI CHAT). Quit the game first if it is open, then start Forever again, so `squad_chat.py` is not left running. Squad Chatter then handles party replies, chime-ins, emotes, skillchain callouts, and the extras below.
+
+**2. Extras only.** Leave **Squad mates talk** on. Forever keeps party chat, including written-lines mode. Squad Chatter steps aside in party, so you do not hear two answers, and adds only the extras. A leftover `squad_chat.py` still counts as Forever's chat until it exits.
+
+## Extras
+
+When Forever's **Squad mates talk** switch is on (`rates.json` key `squad_chat`, the default), Forever owns party chat. This pack then stays out of that channel: no second answer, no second emote reaction, no skillchain line on top of theirs.
 
 What this pack still adds:
 
@@ -24,7 +32,7 @@ Ashita addon (squadchatter.lua)  <-- files in bridge\ -->  Python bridge  <-->  
 
 ## What it looks like
 
-Party chat, with Forever's squad chat on, is where mates answer. A group hello lines them up:
+A group hello in party chat lines the mates up:
 
 ![Party chat: the player says hey how are yall doing today, and Rinonana and Kade answer in a chain](docs/images/party-chat.png)
 

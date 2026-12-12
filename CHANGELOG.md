@@ -27,6 +27,7 @@ Deferred to Forever (not spoken by this pack while `rates.json` `squad_chat` is 
 
 If the switch is off and the sidecar is not running, party lines from this pack come back.
 
+- Two ways to play, from in-game testing. Recommended: turn off Forever's **Squad mates talk** (RULES > AI CHAT) and let Squad Chatter run party replies, chime-ins, emotes, skillchain callouts, and the extras. Or leave Forever's chat on and use this pack for the extras only.
 - Installer: the Python check uses `py -3 --version` (no script, no embedded quotes). Windows PowerShell 5.1 was stripping the quotes in `py -3 -c "..."`, Python raised SyntaxError, and the Ollama check and the closing steps never ran. The Ashita startup script gets a comment line, `# SquadChatter (local squad dialogue bridge)`, above `/addon load squadchatter`.
 
 ## v3.4.0 (public release)
