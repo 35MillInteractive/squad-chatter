@@ -10,6 +10,12 @@ import re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODES = ("auto", "on", "off")
+VERSION = "4.1.0"                 # this add-on's version, for a pack's "min_squadchatter"
+EXTERNAL_DIR = ("Ashita", "squadchatter-packs")     # packs other mods install (Altonis ships packs/altonis here)
+
+
+def _vkey(v):
+    return tuple(int(x) for x in re.findall(r"\d+", str(v or ""))) or (0,)
 
 
 def _read_json(path):
@@ -145,16 +151,37 @@ class PackManager:
         self.load_manifests()
         self.refresh()
 
+    def external_dirs(self):
+        """Folders where other mods put their packs: <install root>/Ashita/squadchatter-packs (v4.1)."""
+        root = find_install_root(self.home, self.cfg.get("install_root", ""))
+        if not root:
+            return []
+        d = os.path.join(root, *EXTERNAL_DIR)
+        return [d] if os.path.isdir(d) else []
+
     def load_manifests(self):
+        """packs/<id> next to the add-on, then the packs other mods installed (external_dirs). When both have the same
+        id, the higher pack.json "version" wins (a pack with no version counts as 0). A pack whose "min_squadchatter" is
+        newer than this add-on is left out, with the reason kept for /sc status."""
         self.packs = {}
-        d = os.path.join(self.home, "packs")
-        if not os.path.isdir(d):
-            return
-        for name in sorted(os.listdir(d)):
-            folder = os.path.join(d, name)
-            man = _read_json(os.path.join(folder, "pack.json"))
-            if isinstance(man, dict):
+        self.skipped = []
+        dirs = [os.path.join(self.home, "packs")] + self.external_dirs()
+        for d in dirs:
+            if not os.path.isdir(d):
+                continue
+            for name in sorted(os.listdir(d)):
+                folder = os.path.join(d, name)
+                man = _read_json(os.path.join(folder, "pack.json"))
+                if not isinstance(man, dict):
+                    continue
                 p = Pack(folder, man)
+                need = man.get("min_squadchatter")
+                if need and _vkey(need) > _vkey(VERSION):
+                    self.skipped.append("%s needs Squad Chatter %s or newer (this is %s)" % (p.name, need, VERSION))
+                    continue
+                have = self.packs.get(p.id)
+                if have is not None and _vkey(have.m.get("version")) > _vkey(man.get("version")):
+                    continue
                 self.packs[p.id] = p
 
     def set_config(self, cfg_packs):
@@ -196,9 +223,10 @@ class PackManager:
         return newly
 
     def summary(self):
+        skipped = getattr(self, "skipped", [])
         if not self.packs:
-            return "Packs: none installed"
-        return "Packs: " + "; ".join("%s %s (%s)" % (p.name, "ON" if p.active else "off", p.reason) for p in self.packs.values())
+            return "Packs: none installed" + ("; skipped: " + "; ".join(skipped) if skipped else "")
+        return "Packs: " + "; ".join("%s %s (%s)" % (p.name, "ON" if p.active else "off", p.reason) for p in self.packs.values()) +             ("; skipped: " + "; ".join(skipped) if skipped else "")
 
     # ---- content helpers
     def guest_files(self):

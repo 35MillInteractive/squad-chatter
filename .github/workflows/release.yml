@@ -10,16 +10,32 @@ permissions:
 
 jobs:
   zip:
-    runs-on: ubuntu-latest
+    # Windows: SquadChatter.exe (the app that hosts the bridge) is built with the .NET Framework 4.8 C# compiler.
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
-      - name: Build SquadChatter zip
+      - name: Check the version numbers match the tag
         run: |
           set -euo pipefail
           VER="${GITHUB_REF_NAME#v}"
+          grep -q "^VERSION = \"${VER}\"" squadchatter/squadchatter_bridge.py || { echo "squadchatter_bridge.py VERSION is not ${VER}"; exit 1; }
+          grep -q "^VERSION = \"${VER}\"" squadchatter/packs.py || { echo "packs.py VERSION is not ${VER}"; exit 1; }
+          python -c "import json,sys; v=json.load(open('launcher/mod.json'))['version']; sys.exit(0 if v=='${VER}' else 'launcher/mod.json version is '+v)"
+          echo "VER=${VER}" >> "$GITHUB_ENV"
+      - name: Build SquadChatter.exe
+        shell: pwsh
+        run: ./app/build.ps1
+      - name: Build the zip (one zip for the launcher's Mods page and for the installer)
+        run: |
+          set -euo pipefail
           STAGE="SquadChatter-v${VER}"
           rm -rf "$STAGE"
           mkdir -p "$STAGE/installer" "$STAGE/docs"
+          # The launcher unpacks the folder that holds mod.json and runs install.py from it.
+          cp launcher/mod.json launcher/install.py "$STAGE/"
           cp Install-SquadChatter.bat Uninstall-SquadChatter.bat install.bat LICENSE README.md CHANGELOG.md "$STAGE/"
           cp -a installer/. "$STAGE/installer/"
           cp -a squadchatter "$STAGE/squadchatter"
@@ -27,8 +43,12 @@ jobs:
           # runtime files are not part of the package
           find "$STAGE/squadchatter" -type d -name '__pycache__' -print0 | xargs -0r rm -rf
           find "$STAGE/squadchatter/bridge" -type f ! -name 'README.txt' -delete
-          zip -r "SquadChatter-v${VER}.zip" "$STAGE"
-          echo "ZIP=SquadChatter-v${VER}.zip" >> "$GITHUB_ENV"
+          rm -f "$STAGE/squadchatter/app_settings.json"
+          test -f "$STAGE/squadchatter/SquadChatter.exe"
+          7z a -tzip "SquadChatter-v${VER}.zip" "$STAGE" > /dev/null
+          cp launcher/mod.json mod.json
+          sha256sum "SquadChatter-v${VER}.zip" mod.json > SHA256SUMS.txt
+          cat SHA256SUMS.txt
       - name: Pick release notes
         run: |
           set -euo pipefail
@@ -40,6 +60,9 @@ jobs:
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
         with:
-          files: SquadChatter-v*.zip
+          files: |
+            SquadChatter-v*.zip
+            mod.json
+            SHA256SUMS.txt
           body_path: release-notes.md
           fail_on_unmatched_files: true

@@ -29,7 +29,7 @@ import traceback
 import urllib.error
 import urllib.request
 
-VERSION = "4.0.0"
+VERSION = "4.1.0"
 
 # --------------------------------------------------------------------------- paths
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -2123,7 +2123,7 @@ class Bridge:
         self.touch_player()
         wsp = self.w("w_player_spoke")
         self.mem.add(self.player, text, wsp, True, "player")
-        log("%s: %s" % (self.player, text))
+        log("<- %s: %s" % (self.player, text))
         addressed = self.addressed(text, target)
         implicit = None
         group = self.is_group_message(text, broadcast, addressed)
@@ -2977,9 +2977,22 @@ class Bridge:
             except OSError:
                 open(path, "w").close()
 
+    def stop_requested(self):
+        """Squad Chatter (the app) asks the bridge to stop by creating bridge/stop.request: the bridge then shuts down
+        the normal way (memory summary and state saved), as with Ctrl+C in a console window."""
+        path = P("bridge", "stop.request")
+        if not os.path.exists(path):
+            return False
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+        return True
+
     def run(self):
         os.makedirs(P("bridge"), exist_ok=True)
         self.trim_files()
+        self.stop_requested()          # a stale request from an earlier run does not stop this one
         # padding + a 'hi' line: tells an already-running addon to introduce itself again (player name, zone, party)
         with open(P("bridge", "inbox.txt"), "w", encoding="utf-8", newline="\n") as f:
             f.write("#" * 120 + "\n")
@@ -3001,11 +3014,17 @@ class Bridge:
         threading.Thread(target=self.tail_loop, daemon=True).start()
         # catch up on summarizing anything left over from last time
         threading.Thread(target=lambda: log(self.mem.summarize()), daemon=True).start()
-        log("Ready. Leave this window open while you play. Ctrl+C to stop.")
+        if os.environ.get("SQUADCHATTER_APP"):
+            log("Ready. Squad Chatter is listening while you play.")
+        else:
+            log("Ready. Leave this window open while you play. Ctrl+C to stop.")
         try:
             while self.running:
                 time.sleep(0.5)
                 if self.args.max_seconds and now() - self.t0 > self.args.max_seconds:
+                    break
+                if self.stop_requested():
+                    log("Stop asked for by the Squad Chatter app. Saving and closing.")
                     break
         except KeyboardInterrupt:
             pass
