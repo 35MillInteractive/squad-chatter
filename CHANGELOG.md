@@ -1,5 +1,14 @@
 # SquadChatter changelog
 
+## v4.1.0 (a Forever Mods-page mod, and the Squad Chatter app)
+
+- **Squad Chatter app** (`SquadChatter.exe`): runs the bridge for you, with no console window. It checks Python, Ollama, the `llama3.2:3b` model (with a Download button), whether the add-on is turned on, who speaks for your squad in party chat, and your content packs. What your squad, guests and linkshell say shows as a chat feed; the raw log is one tab over. Mixed / AI / Written is one click. The desktop shortcut opens it. `start_bridge.bat` still works.
+- **Forever's Mods page** (launcher 0.4.27+): add `35MillInteractive/squad-chatter` and the launcher installs and updates Squad Chatter. Its Open button opens the app. Turning it off or removing it keeps your `config.json`, squad sheets, story and linkshell.
+- Packs other mods install in `Ashita/squadchatter-packs/` are loaded too. When two packs share an id, the higher `version` wins; a pack that needs a newer Squad Chatter (`min_squadchatter`) is skipped and named in `/sc status`.
+- The app has a moogle look (an original mascot whose pom-pom bounces while the bridge listens) and its own theme song, "Mog Tent by the Campfire" by 35Mill_ (`music/`), looped with Play/Pause and a volume slider. Your choices are kept in `app_settings.json`.
+- "Hide checklist" folds the left panel away so the conversation fills the window; while it is folded the button says how many checks need you.
+- The bridge stops cleanly when the app asks (`bridge/stop.request`), saving its memory and story as with Ctrl+C.
+
 ## v4.0.0 (extras pack for Forever 0.4.22)
 
 Squad Chatter no longer tries to be Forever's party chat. Forever 0.4.22 ships that (`squad-chat/squad_chat.py`, default model `gemma4:12b`, `MAX_SLOTS` 18 as roster space, `MAX_ACTIVE` 5). This pack adds what that sidecar does not do.

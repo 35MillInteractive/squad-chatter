@@ -26,6 +26,8 @@ $Always = @(
     'talekeeper.py',
     'forever_sync.py',
     'packs.py',
+    'app_status.py',
+    'SquadChatter.exe',
     'start_bridge.bat',
     'squadchatter.ico',
     'squadchatter.png'
@@ -156,9 +158,16 @@ function Install-Shortcut {
     $lnk = Join-Path $desktop 'SquadChatter Bridge.lnk'
     $w = New-Object -ComObject WScript.Shell
     $s = $w.CreateShortcut($lnk)
-    $s.TargetPath = Join-Path $Dest 'start_bridge.bat'
+    # 4.1: the shortcut opens Squad Chatter (the app that runs the bridge) when it is there; start_bridge.bat otherwise.
+    $app = Join-Path $Dest 'SquadChatter.exe'
+    if (Test-Path -LiteralPath $app) {
+        $s.TargetPath = $app
+        $s.Description = 'Open Squad Chatter: it starts the bridge and shows what your squad says'
+    } else {
+        $s.TargetPath = Join-Path $Dest 'start_bridge.bat'
+        $s.Description = 'Start the Squad Chatter bridge (leave this window open while you play)'
+    }
     $s.WorkingDirectory = $Dest
-    $s.Description = 'Start the Squad Chatter bridge (leave this window open while you play)'
     $ico = Join-Path $Dest 'squadchatter.ico'
     if (Test-Path -LiteralPath $ico) { $s.IconLocation = ($ico + ',0') }
     $s.Save()
@@ -290,7 +299,8 @@ function Show-Next {
     param([string]$Dest)
     Write-Host ''
     Write-Step 'What to do next'
-    Write-Host '  1. Double-click the desktop shortcut "SquadChatter Bridge" (or start_bridge.bat). Leave that window open.'
+    Write-Host '  1. Double-click the desktop shortcut "SquadChatter Bridge" (it opens Squad Chatter) and press Start the bridge.'
+    Write-Host '     Leave Squad Chatter open while you play. (start_bridge.bat still works if you prefer a console window.)'
     Write-Host '  2. Start XI Forever and log in. The addon loads from Ashita\scripts\xiforever.txt.'
     Write-Host '     If it does not, type:  /addon load squadchatter'
     Write-Host '  3. Summon a squad mate and say hello in party chat. If Forever squad chat is on, Forever answers.'

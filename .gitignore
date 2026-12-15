@@ -30,3 +30,6 @@ Desktop.ini
 *.lnk
 *.tmp
 *.bak
+squadchatter/bridge/stop.request
+squadchatter/app_settings.json
+squadchatter/SquadChatter.exe

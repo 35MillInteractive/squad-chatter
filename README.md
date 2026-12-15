@@ -1,6 +1,8 @@
-# Squad Chatter 4.0
+# Squad Chatter 4.1.0
 
-An optional pack for **XI Forever Offline 0.4.22**. Forever now ships its own squad chat. Squad Chatter can run the whole conversation, or sit beside Forever and add only the pieces Forever does not have. In-game testing found the first way works better.
+Give your XI Forever Offline squad a voice, talk to guests and follow your story as you travel. The new Windows app runs the bridge between Ashita and your local model. You can also play written scenes without a model.
+
+**Playing on Forever 0.4.27 or later?** Open **Mods → Add from GitHub** and enter `35MillInteractive/squad-chatter`. Then [turn on the add-on and start the bridge](#install-from-the-mods-page). For a standalone install, use the [release zip](https://github.com/35MillInteractive/squad-chatter/releases/latest).
 
 ## Two ways to play
 
@@ -22,9 +24,9 @@ What this pack still adds:
 
 When `squad_chat` is off **and** `squad_chat.py` is not running, this pack may speak in party again, the way 3.4 did. Forever can still show built-in server lines. `native_squad_ignore` in `config.json` filters those.
 
-The model here stays **`llama3.2:3b`**. Forever's sidecar uses `gemma4:12b` (about 8 GB of video memory). A second large model would fight that one. Linkshell, guest, and scene lines are short, so the small model is the right one.
+Squad Chatter uses **`llama3.2:3b`** so you can keep a small local model alongside Forever's own chat.
 
-No accounts. No internet while you play. Squad files are read from Forever and never written back. Your extras stay in `squad/overlay/`. A normal Forever install never sees the Kingdom of Altonis pack. That pack loads only when the Altonis mod is detected. It adds no Altonis weapon skills. Relic and mythic weapon skills stay opt-in on each sheet's `ws` list.
+No account is needed. After setup you can play offline. Squad Chatter reads Forever's squad files and keeps your edits separately in `squad/overlay/`. It works with vanilla Forever. The Kingdom of Altonis pack activates only when Altonis is detected. Relic and mythic callouts stay opt-in on each sheet's `ws` list.
 
 ```
 Ashita addon (squadchatter.lua)  <-- files in bridge\ -->  Python bridge  <-->  local Ollama
@@ -59,27 +61,53 @@ Kade ships as an example sheet. Slot 2 through 6 are blank templates, disabled. 
 
 ## Requirements
 
-- **XI Forever Offline** with **Ashita v4**
-- **Python 3.8+** (the bridge)
-- **Ollama**, with a model pulled. The default is `llama3.2:3b`
-- **Windows** for the one-click installer. The addon and the bridge themselves are ordinary files
+- XI Forever Offline with Ashita v4. The **Mods** page requires launcher 0.4.27 or later.
+- Windows x64 with .NET Framework 4.8 for the app, and Python 3.8 or later for the bridge.
+- For **AI** or **Mixed**, install [Ollama](https://ollama.com/download) and download `llama3.2:3b` once. The app can download the model. **Written** works without Ollama.
 
-Pulling a model needs a network connection once. After that, play offline.
+## Install from the Mods page
 
-## Quick install
+1. Close the game and stop its servers. Close any existing Squad Chatter app or bridge window.
+2. In the Forever launcher, choose **Mods → Add from GitHub**. Paste `35MillInteractive/squad-chatter` and confirm. The launcher checks the zip against the release checksum.
+3. On the **Addons** page, switch on **squadchatter**. This lets Ashita load the add-on when you play. If you have already started the game, `/addon load squadchatter` loads it for this session.
+4. Back on **Mods**, choose **Open SquadChatter**. Choose a mode, press **Start the bridge** and leave the app open while you play. Check the connection in game with `/sc status`.
 
-1. Unzip the release (or clone this repo).
-2. Close the game, Ashita, xiloader, and any Squad Chatter bridge window.
-3. Double-click **`Install-SquadChatter.bat`**.
+To update, stop the bridge and the game servers first. Choose **Check for mod updates** on the Mods page, then choose the available update. If Forever has replaced the add-on files, use **Reapply**.
 
-The installer finds your XI Forever folder (it starts at `C:\XIForeverOffline\XI Forever Offline`, then searches, then asks you to pick the folder). It copies `squadchatter` into Ashita's `addons` folder, keeps your sheets and story if you already had a copy, adds `/addon load squadchatter` to `Ashita\scripts\xiforever.txt`, and puts a **SquadChatter Bridge** shortcut on the desktop. If Python or Ollama is missing, it offers to install them with winget and pulls `llama3.2:3b` when Ollama is there.
+To uninstall, choose **Turn off** before **Remove from list**. Turning it off restores previous program files, if any, and keeps your `config.json`, squad, story and linkshell. Removing the list entry alone leaves the files in place. On a first upgrade from a manual install, the installer backs up the add-on folder. When new settings are needed, it saves a dated copy of your config and fills in missing keys.
 
-Details of what the script does, and how to remove it, are in the installer itself. `install.bat` runs the same script.
+## Standalone Windows installer
 
-## Manual install
+1. Download **SquadChatter-v4.1.0.zip** from [Releases](https://github.com/35MillInteractive/squad-chatter/releases/tag/v4.1.0) and extract it. The release zip includes the compiled app.
+2. Close the game, Ashita, xiloader and any Squad Chatter app or bridge window. Double-click **`Install-SquadChatter.bat`**.
+3. Confirm your Forever folder. The installer copies the add-on, preserves your existing sheets and story, adds `/addon load squadchatter` to `Ashita\scripts\xiforever.txt` and creates a **SquadChatter Bridge** desktop shortcut. It can help you install Python and Ollama and pull the model.
+4. Open the shortcut and choose **Start the bridge**. Use **`Uninstall-SquadChatter.bat`** to remove a standalone installation.
+
+## The Squad Chatter app
+
+The checklist tells you what is ready. Choose **Check again** after fixing a warning.
+
+| Check | What it means |
+| --- | --- |
+| Add-on | The app looks for the add-on folder and its startup line. If it is off, enable **squadchatter** under **Addons**. |
+| Python | The bridge needs Python 3.8 or later. If the check fails, install Python and reopen the app. |
+| Ollama | The local AI service is reachable. Start Ollama if you want AI lines. |
+| Model | If `llama3.2:3b` is missing, choose **Download** and follow progress in **Bridge log**. |
+| Party chat | **Full Squad Chatter** means Squad Chatter handles party replies. **Extras only** means Forever handles them. Both are valid. |
+| Content packs | Each pack shows whether it is active and why. An inactive Altonis pack is normal on vanilla Forever. |
+
+**Mixed** plays written scenes when they trigger and uses AI between scenes. **AI** lets the local model write the dialogue. **Written** uses scripted scenes and written lines without a model. Switching modes restarts a running bridge.
+
+**Start the bridge** connects the app to the add-on. You can have it start whenever the app opens. **Stop the bridge** lets it save memory and story before exiting. Run one bridge at a time, either the app or `start_bridge.bat`.
+
+**Conversation** shows chat from the bridge. **Bridge log** shows the raw messages. **Hide checklist** gives the conversation the full width. The folded button shows how many checks need attention. Use **Show checklist** to expand it. **Play/Pause** and the volume slider control the looping theme. The app remembers the panel, music and start preferences.
+
+The bridge also checks `Ashita/squadchatter-packs/` for packs from other mods. If two packs have the same ID, the higher version wins. A pack requiring a newer Squad Chatter is skipped and listed in `/sc status`.
+
+## Copy the files by hand
 
 1. Copy the `squadchatter` folder into Ashita's `addons` folder (the one that contains `fps`, `logs`, `timestamp`, and the rest).
-2. Once: `ollama pull llama3.2:3b`
+2. For AI or Mixed mode, run `ollama pull llama3.2:3b` once.
 3. Double-click `squadchatter\start_bridge.bat` and leave that window open while you play.
 4. In game: `/addon load squadchatter`
    To load it every time, add that same line to `Ashita\scripts\xiforever.txt`.
@@ -89,7 +117,7 @@ Upgrading by hand: close the bridge and unload the addon, replace the `.lua` and
 
 ## First run
 
-1. The bridge window should say the model is OK, or tell you the exact `ollama pull` to run. Script mode does not need Ollama.
+1. Look for **Listening** in the app. If you prefer the console, open `start_bridge.bat` instead.
 2. In game, `/sc status`. You want a line back from the bridge (mode, model, who is summoned). "No answer from the bridge" means the window is not running.
 3. Summon a squad mate and, in party chat, try `hey how are yall doing today :)`. If Forever's squad chat is on, those answers are Forever's. `/sc status` should say this pack is not speaking in party.
 4. `/sc story` prints the focus: your notes, the mission log, the zone.
@@ -106,7 +134,7 @@ Commands: [docs/COMMANDS.md](docs/COMMANDS.md). Settings: [docs/CONFIG.md](docs/
 - **Replies are slow or cut off.** A smaller model, or lower `ollama.num_predict` (120 is the default and is enough for one or two sentences).
 - **Too chatty or too quiet.** `/sc chance 20`, or `/sc talk <name> quiet`. `/sc ls` is a separate, quieter channel.
 - **Two squads talking at once.** Forever's own AI chat is on. Squad Chatter holds ambient lines in that case. See `forever_sync` in [docs/CONFIG.md](docs/CONFIG.md).
-- **After a Forever update** Ashita may be replaced. Run the installer again, or copy the `squadchatter` folder back. Your sheets and story stay in that folder.
+- **After a Forever update** Ashita may be replaced. Use **Reapply** in Mods, or rerun your standalone installer. Your sheets and story stay in that folder.
 - The bridge window prints everything it does. It is safe to delete `bridge\*.jsonl` and `bridge\*.txt` while the bridge is closed.
 
 ## For Forever
@@ -115,12 +143,14 @@ Hurami: the layout, the file bridge, the packets, and where this could sit insid
 
 ## Credits
 
-Created by **Eric Tapia / 35 Mill Interactive**.
+Created by **35 Mill Interactive**.
 
 Built for **FFXI Forever** by **Hurami**. Squad mates, the client, and the launcher squad files belong to that project. Squad Chatter reads them and does not write them.
 
 Ollama and the model weights are their own projects. This repo does not ship a model.
 
+**Music** — 35 Mill Interactive made “Mog Tent by the Campfire” for Squad Chatter. The song ships with the app and remains the property of 35 Mill Interactive. The MIT license excludes the song. Please ask before using it elsewhere. See the [music credit](squadchatter/music/README.txt).
+
 ## License
 
-[MIT](LICENSE). Copyright 2026 Eric Tapia / 35 Mill Interactive.
+The code is licensed under [MIT](LICENSE). See the license for the copyright notice.
