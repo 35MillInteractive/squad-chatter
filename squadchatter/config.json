@@ -1,4 +1,5 @@
 {
+  "narration": {"enabled": true, "max_per_reply": 1, "you_mode": 7, "other_mode": 121},
   "_help": "Edit this file with Notepad. Keys starting with _ are just notes. Restart the bridge (or type /sc reload in game) after editing. /sc mode and /sc chance also write here.",
   "mode": "mixed",
   "_mode": "ai = the local model drives dialogue and story beats | script = only your hand-written scenes in story\\scripts | mixed = scenes play when triggered, AI fills the gaps",

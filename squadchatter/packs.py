@@ -10,7 +10,7 @@ import re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODES = ("auto", "on", "off")
-VERSION = "4.1.0"                 # this add-on's version, for a pack's "min_squadchatter"
+VERSION = "4.2.0"                 # this add-on's version, for a pack's "min_squadchatter"
 EXTERNAL_DIR = ("Ashita", "squadchatter-packs")     # packs other mods install (Altonis ships packs/altonis here)
 
 
@@ -86,7 +86,11 @@ class Pack:
         return None
 
     def decide(self):
-        if self.mode == "on":
+        if self.id == "altonis" and not (self.root and any(
+                os.path.isfile(os.path.join(self.root, "server", "modules", *rel))
+                for rel in (("kingdom", "time_mage", "shops.lua"), ("world41", "reisenjima_route.lua")))):
+            self.active, self.reason = False, "Altonis is not installed in this world"
+        elif self.mode == "on":
             self.active, self.reason = True, "forced on in config.json"
         elif self.mode == "off":
             self.active, self.reason = False, "forced off in config.json"
@@ -175,6 +179,9 @@ class PackManager:
                 if not isinstance(man, dict):
                     continue
                 p = Pack(folder, man)
+                # A 4.1 upgrade may leave a local copy. Only the world mod supplies this pack.
+                if p.id == "altonis" and d == dirs[0]:
+                    continue
                 need = man.get("min_squadchatter")
                 if need and _vkey(need) > _vkey(VERSION):
                     self.skipped.append("%s needs Squad Chatter %s or newer (this is %s)" % (p.name, need, VERSION))
@@ -218,8 +225,8 @@ class PackManager:
                 hit = "NPC '%s'" % npc_name
             if hit:
                 p.runtime_hit = hit
-                p.decide()
-                newly.append(p.id)
+                if p.decide():
+                    newly.append(p.id)
         return newly
 
     def summary(self):

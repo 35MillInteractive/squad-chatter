@@ -5,7 +5,7 @@ mod's folder (ctx.mod_dir) is the unpacked release: this file, mod.json and the 
 
 What it does
 - install / update / reapply: puts the add-on in <Ashita>/addons/squadchatter.
-  * Code and shipped data (the .lua and .py files, data/, packs/, SquadChatter.exe, icons, start_bridge.bat) go through
+  * Code and shipped data (the .lua and .py files, data/, packs/, SquadChatter.exe, icons, start_bridge.bat and start_bridge.sh) go through
     ctx.install_file, so the launcher backs up and can put back whatever was there.
   * The player's own files (config.json, squad/, story/, linkshell/) are copied only when missing, and directly, not
     through ctx: they belong to the player from then on, so turning the mod off or removing it never takes them away.

@@ -13,6 +13,13 @@ GAME = os.path.join(TMP, "Game")
 HOME = os.path.join(GAME, "Ashita", "addons", "squadchatter")
 os.makedirs(os.path.join(GAME, "server"))
 shutil.copytree(SRC, HOME)
+EXTERNAL = os.path.join(GAME,"Ashita","squadchatter-packs","altonis")
+shutil.copytree(os.path.join(SRC,"..","fixture","pack"), EXTERNAL)
+def install_marker():
+    path = os.path.join(GAME,"server/modules/kingdom/time_mage/shops.lua")
+    os.makedirs(os.path.dirname(path),exist_ok=True)
+    open(path,"w").close()
+    return path
 sys.path.insert(0, HOME)
 import packs as PK
 
@@ -25,23 +32,18 @@ check("install root found by walking up from the addon folder", pm.root == GAME,
 check("vanilla: altonis pack off", not pm.active("altonis"), pm.summary())
 check("summary says off (vanilla)", "off" in pm.summary() and "Kingdom of Altonis" in pm.summary(), pm.summary())
 
-# ---- markers (each one alone turns it on)
-markers = ["server/modules/power_up/installed.json", "server/modules/world41", "power-up-plan/world4", "Ashita/addons/altoniswin"]
-for mk in markers:
-    p = os.path.join(GAME, mk)
-    if mk.endswith(".json"):
-        os.makedirs(os.path.dirname(p), exist_ok=True); open(p, "w").write("{}")
-    else:
-        os.makedirs(p, exist_ok=True)
-    pm = fresh()
-    check("marker %s detected" % mk, pm.active("altonis") and mk in pm.summary(), pm.summary())
-    shutil.rmtree(os.path.join(GAME, mk.split("/")[0], mk.split("/")[1]) if not mk.startswith("Ashita/addons") else p)
-# backups folder beside the install
+# 4.2 requires a real external pack *and* a module from the installed world.
+for mk in ["server/modules/kingdom/time_mage/shops.lua","server/modules/world41/reisenjima_route.lua"]:
+    p=os.path.join(GAME,mk)
+    os.makedirs(os.path.dirname(p),exist_ok=True)
+    open(p,"w").close()
+    pm=fresh()
+    check("marker %s detected" % mk,pm.active("altonis") and mk in pm.summary(),pm.summary())
+    os.unlink(p)
 bk = os.path.join(TMP, "Altonis Backups"); os.makedirs(bk)
-check("sibling 'Altonis Backups' folder detected", fresh().active("altonis"))
-shutil.rmtree(bk)
-check("back to vanilla after markers removed", not fresh().active("altonis"))
-
+check("a sibling backup alone is not an active world", not fresh().active("altonis"))
+check("override on cannot enable vanilla", not fresh({"altonis":"on"}).active("altonis"))
+marker=install_marker()
 # detection is read-only
 before = sorted((os.path.join(dp, f), os.path.getmtime(os.path.join(dp, f))) for dp, _, fs in os.walk(GAME) for f in fs)
 fresh(); fresh({"altonis": "on"})
@@ -49,12 +51,11 @@ after = sorted((os.path.join(dp, f), os.path.getmtime(os.path.join(dp, f))) for 
 check("detection does not create or modify any file", before == after)
 
 # ---- overrides
-check("override on -> active on vanilla", fresh({"altonis": "on"}).active("altonis"))
-os.makedirs(os.path.join(GAME, "server/modules/world41"))
+check("override on in installed world", fresh({"altonis":"on"}).active("altonis"))
 check("override off -> inactive even when installed", not fresh({"altonis": "off"}).active("altonis"))
 check("override is case-insensitive", fresh({"altonis": "OFF"}).active("altonis") is False)
 check("bad override value falls back to auto", fresh({"altonis": "maybe"}).active("altonis"))
-shutil.rmtree(os.path.join(GAME, "server/modules/world41"))
+os.unlink(marker)
 check("install_root override used", PK.find_install_root(HOME, GAME) == GAME)
 check("install_root override to missing folder -> None", PK.find_install_root(HOME, os.path.join(TMP, "nope")) is None)
 
@@ -62,14 +63,11 @@ check("install_root override to missing folder -> None", PK.find_install_root(HO
 pm = fresh()
 check("runtime: unrelated zone does nothing", pm.runtime_check(zone_name="Selbina") == [] and not pm.active("altonis"))
 check("runtime: unrelated npc does nothing", pm.runtime_check(npc_name="Wenzel") == [] and not pm.active("altonis"))
-check("runtime: zone 'Port Altonis' turns it on", pm.runtime_check(zone_name="Port Altonis") == ["altonis"] and pm.active("altonis"))
-check("runtime reason mentions what was seen", "Port Altonis" in pm.summary(), pm.summary())
-pm = fresh()
-check("runtime: talking to Nomadi turns it on", pm.runtime_check(npc_name="Nomadi") == ["altonis"] and pm.active("altonis"))
-pm = fresh({"altonis": "off"})
-check("runtime cannot override 'off'", pm.runtime_check(zone_name="Port Altonis") == [] and not pm.active("altonis"))
-
-# ---- world.md filtering
+check("a name and zone cannot enable content in vanilla", not pm.runtime_check(zone_name="Port Altonis",npc_name="Nomadi") and not pm.active("altonis"))
+marker=install_marker()
+pm=fresh({"altonis":"off"})
+check("off stays off even when installed", not pm.runtime_check(zone_name="Port Altonis") and not pm.active("altonis"))
+os.unlink(marker)
 w = open(os.path.join(HOME, "story", "world.md")).read()
 off = PK.filter_world(w, lambda pid: False)
 on = PK.filter_world(w, lambda pid: True)
@@ -101,12 +99,13 @@ check("bridge: ws table unchanged (ws_extra is empty)", n0 >= 226, n0)
 # simulate an upgraded v2/v3 install: old copies of Moogli/Nomadi in squad/guests and port_altonis.txt in scripts
 os.makedirs(os.path.join(HOME, "squad", "guests"), exist_ok=True)
 for n in ("moogli", "nomadi"):
-    shutil.copy(os.path.join(HOME, "packs", "altonis", "guests", n + ".json"), os.path.join(HOME, "squad", "guests", n + ".json"))
-shutil.copy(os.path.join(HOME, "packs", "altonis", "port_altonis_scene.txt"), os.path.join(HOME, "story", "scripts", "port_altonis.txt"))
+    shutil.copy(os.path.join(EXTERNAL, "guests", n + ".json"), os.path.join(HOME, "squad", "guests", n + ".json"))
+shutil.copy(os.path.join(EXTERNAL, "port_altonis_scene.txt"), os.path.join(HOME, "story", "scripts", "port_altonis.txt"))
 br = mk()
 check("upgrade: old Moogli/Nomadi copies in squad/guests ignored on vanilla", "moogli" not in names(br) and "nomadi" not in names(br), names(br))
 check("upgrade: old port_altonis.txt in scripts ignored on vanilla", not any("altonis" in k for k in br.scenes), list(br.scenes))
 
+marker=install_marker()
 # turn the pack on via config override
 cfgp = os.path.join(HOME, "config.json")
 cfg = json.load(open(cfgp)); cfg["packs"] = {"altonis": "on"}; json.dump(cfg, open(cfgp, "w"))
@@ -120,7 +119,7 @@ check("pack on: forced reason", "forced on" in br.packs.summary(), br.packs.summ
 # runtime activation through the bridge event handler
 cfg["packs"] = {"altonis": "auto"}; json.dump(cfg, open(cfgp, "w"))
 br = mk()
-check("auto + vanilla: off before any event", not br.packs.active("altonis"))
+check("auto on with pack and world marker", br.packs.active("altonis"))
 br.handle({"t": "zone", "id": 250, "name": "Port Altonis", "party": []})
 check("auto: arriving in Port Altonis activates the pack", br.packs.active("altonis"))
 check("auto: guests and scenes reloaded after activation", "nomadi" in names(br) and "arrive_port_altonis" in br.scenes)
@@ -139,7 +138,7 @@ d.apply_extra([{"id": 999, "name": "Test Strike", "sc": ["fusion"], "skill": "sw
 check("ws_extra merge adds and replaces by id", d.find("Test Strike") is not None and d.find("Final Heaven")["sc"] == ["light"])
 d.apply_extra([])
 check("ws_extra reset restores base table", d.find("Test Strike") is None and d.find("Final Heaven")["sc"] == ["light", "fusion"])
-check("shipped ws_extra.json is empty", json.load(open(os.path.join(HOME, "packs", "altonis", "ws_extra.json")))["weaponskills"] == [])
+check("external pack includes both Time Mage skills", {"Time Vortex","Final Hour"} <= {m["name"] for m in json.load(open(os.path.join(EXTERNAL,"ws_extra.json")))["weaponskills"]})
 
 # missing packs module/folder must not break anything
 check("bridge has packs manager", br.packs is not None)

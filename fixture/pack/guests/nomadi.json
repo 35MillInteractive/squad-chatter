@@ -1,5 +1,4 @@
 {
-  "_help": "Guest NPC sheet (see moogli.json for the field list). Nomadi is a Port Altonis moogle from the Kingdom of Altonis mod. If your server calls the NPC something else, add that name to 'names'.",
   "enabled": true,
   "names": [
     "Nomadi"
@@ -12,7 +11,8 @@
   "voice_examples": [
     "Kupo! The Celcius sails soon!",
     "Pirates again? Stay near the guards, kupo.",
-    "Welcome to Port Altonis, kupo!"
+    "Welcome to Port Altonis, kupo!",
+    "Hear the clock skip a beat? Come find me on the crossing from Selbina, kupo."
   ],
   "interests": [
     {
@@ -44,6 +44,16 @@
         "moogli",
         "elder",
         "kupo"
+      ]
+    },
+    {
+      "topic": "The Stopped Clock",
+      "weight": 0.9,
+      "keywords": [
+        "time mage",
+        "crossing",
+        "stopped clock",
+        "moment"
       ]
     }
   ],

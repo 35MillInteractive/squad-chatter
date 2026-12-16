@@ -29,13 +29,14 @@ import traceback
 import urllib.error
 import urllib.request
 
-VERSION = "4.1.0"
+VERSION = "4.2.0"
 
 # --------------------------------------------------------------------------- paths
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 HOME = os.path.dirname(os.path.abspath(__file__))
+import narration
 try:
     import forever_sync as fsync_mod
 except Exception:
@@ -62,6 +63,7 @@ def P(*parts):
 PRESETS = {"silent": 0, "mute": 0, "quiet": 25, "normal": 50, "chatty": 80, "talkative": 80}
 
 DEFAULT_CONFIG = {
+    "narration": narration.DEFAULTS.copy(),
     "mode": "mixed",
     "style": "fantasy",
     "native_squad_ignore": [],
@@ -671,6 +673,8 @@ class Memory:
         return self.cfg_get()["memory"]
 
     def add(self, who, text, weight, player, kind="line"):
+        if isinstance(text, narration.Action):
+            who, kind = "Narration", "scene"
         text = ascii_chat(text)
         if not text:
             return None
@@ -961,6 +965,8 @@ def parse_scripts():
                         cur.cooldown = float(val.rstrip("s"))
                     elif lk == "needs":
                         cur.needs = [x.strip().lower() for x in val.split(",") if x.strip()]
+                elif lk == "act":
+                    cur.steps.append(("named_action", val))
                 elif lk == "narrate":
                     cur.steps.append(("narr", val))
                 else:
@@ -1112,16 +1118,18 @@ class Bridge:
 
     # ---- output (inbox)
     def raw_emit(self, kind, speaker, text):
+        action = kind in ("act_you", "act_other")
+        squad_action = action and speaker and self.is_squad_speaker(speaker) is not None
         text = ascii_chat(text)[:230]
         if not text:
             return
-        if kind in ("party", "emote") and self.presence_required():
+        if (kind in ("party", "emote") or squad_action) and self.presence_required():
             sm = self.is_squad_speaker(speaker)
             if sm is not None and (not sm.enabled or self.is_template(sm) or not self.is_present(sm)):
                 log("(skipped: %s is not summoned right now) %s" % (sm.name, text))
                 return
         # Forever 0.4.22 owns party chat for squad mates. Guests (say), narration, and the linkshell stay.
-        if kind in ("party", "emote") and self.party_step_aside():
+        if (kind in ("party", "emote") or squad_action) and self.party_step_aside():
             log("(step aside: Forever owns party chat) %s: %s" % (speaker or kind, text))
             return
         if kind == "party" and self.native_dup(speaker, text):
@@ -1129,6 +1137,12 @@ class Bridge:
             return
         if kind == "party":
             self.party_times.append(now())
+        if action:
+            opts = narration.options(self.cfg)
+            if not opts["enabled"] or not opts["max_per_reply"]:
+                return
+            # Action lines have no speech prefix. Transport the mode in the unused field.
+            speaker = str(opts["you_mode" if kind == "act_you" else "other_mode"])
         line = "%s\t%s\t%s\n" % (kind, ascii_chat(speaker).replace("\t", " "), text)
         with self.inbox_lock:
             with open(P("bridge", "inbox.txt"), "a", encoding="utf-8", newline="\n") as f:
@@ -1159,6 +1173,8 @@ class Bridge:
         t = base + gap * cfgd["delay_scale"]
         self.speech_end = t
         kind = "party" if is_member else "say"
+        if isinstance(text, narration.Action):
+            kind = text.kind
         with self.sched_cv:
             self.sched_seq += 1
             heapq.heappush(self.sched, (t, self.sched_seq, lambda: self.raw_emit(kind, member_name, text)))
@@ -1429,7 +1445,7 @@ class Bridge:
             return (
                 "You are %s, an NPC in Vana'diel (Final Fantasy XI, 75-level era) whom %s, an adventurer, has stopped to talk with. "
                 "You are a real person in that world. Never mention games, AI, models, prompts, servers or being a character. Reply ONLY as %s: "
-                "one or two SHORT spoken lines (each under %d characters), plain text, no quotes, no asterisks, no emoji, no stage directions, no name prefix. "
+                "one or two SHORT spoken lines (each under %d characters), plain text, no quotes, no emoji or speech prefix. Write speech as plain text. Optionally include one brief action in *asterisks*, with names in the third person, never I or you inside the action. "
                 "Do not speak for anyone else. Do not invent new named people, places or plot events: only use what is in WORLD, STORY and NOTES. "
                 "If you truly have nothing to add, reply with exactly: ..."
             ) % (m.name, self.player, m.name, c["max_reply_chars"])
@@ -1437,7 +1453,7 @@ class Bridge:
             "You are %s, a member of %s's adventuring party in Vana'diel (Final Fantasy XI, 75-level era: base game, Rise of the Zilart, "
             "Chains of Promathia, Treasures of Aht Urhgan only). You are a real person in that world. Never mention games, AI, models, prompts, "
             "servers or being a character. Reply ONLY as %s: ONE or TWO complete sentences, each short (under %d characters), plain text, no quotes, "
-            "no asterisks, no emoji, no stage directions, no name prefix. Always finish your thought: end every sentence with . ! or ? and never "
+            "no emoji or speech prefix. Write speech as plain text. Optionally include one brief action in *asterisks*, with names in the third person, never I or you inside the action. Always finish your thought: end every sentence with . ! or ? and never "
             "trail off or end with an ellipsis. Do not speak for anyone else. Do not invent new named people, places, "
             "bosses or plot events: only use what is in WORLD, STORY and NOTES. Lines marked as banter are idle flavor and are never plot. "
             "Only the people listed as PRESENT can hear you; anyone listed as away is not here. "
@@ -1695,12 +1711,19 @@ class Bridge:
                 keep.append(sent)
         return " ".join(keep), hit
 
+    def action_parts(self, m, text, scripted=False):
+        names = [a.name for a in getattr(self, "members", ())]
+        names.extend(getattr(g, "name", "") for g in getattr(self, "guests", {}).values())
+        return narration.parts(text, getattr(m, "name", ""), getattr(self, "player", ""),
+                               getattr(m, "data", {}), names, narration.options(self.cfg),
+                               split_sentences, log, scripted)
+
     def clean_reply(self, m, text, truncated=False):
         if not text:
             return []
         text = ascii_chat(text)
         text = re.sub(r"^(\(%s\)\s*|%s\s*[:>-]\s*)" % (re.escape(m.name), re.escape(m.name)), "", text, flags=re.I)
-        text = text.strip(" \"'*")
+        text = text.strip(" \"'")
         if not text or text.strip(". ") == "" or re.search(r"\b(as an ai|language model|ollama|i cannot roleplay)\b", text, re.I):
             return []
         text, hit = self.drop_absent_addressed(text)
@@ -1709,8 +1732,25 @@ class Bridge:
             log("(dropped a sentence that spoke to %s, who is not here)" % ", ".join(sorted(set(hit))))
         if not text.strip():
             return []
-        text = text.replace("*", "")
-        return finalize_reply(text, int(self.cfg["max_reply_chars"]), int(self.cfg["max_reply_lines"]), truncated)
+        maximum = int(self.cfg["max_reply_lines"])
+        width = int(self.cfg["max_reply_chars"])
+        parts = list(self.action_parts(m, text))
+        if not any(isinstance(p, narration.Action) for p in parts):
+            plain = " ".join(parts)
+            return finalize_reply(plain, width, maximum, truncated) if plain else []
+        result, speech = [], []
+        for part in parts + [None]:
+            if part is not None and not isinstance(part, narration.Action):
+                speech.append(part)
+                continue
+            if speech and maximum > 0:
+                lines = finalize_reply(" ".join(speech), width, maximum, truncated and part is None)
+                result.extend(lines)
+                maximum -= len(lines)
+                speech.clear()
+            if part is not None:
+                result.append(part)
+        return result
 
     def gen_lines(self, m, situation, topics=False):
         """Ask the model once; if it ran out of tokens or addressed an absent mate, ask once more (v3.4)."""
@@ -1850,6 +1890,17 @@ class Bridge:
             kind = step[0]
             if kind == "wait":
                 self.speech_end += float(step[1]) * self.cfg["delay_scale"]
+            elif kind == "named_action":
+                for part in self.action_parts(None, step[1], scripted=True):
+                    if not isinstance(part, narration.Action):
+                        continue
+                    t = max(now(), self.speech_end) + (0 if first else gap * self.cfg["delay_scale"])
+                    self.speech_end = t
+                    self.schedule_at(t, lambda line=part: self.raw_emit(line.kind, "", line))
+                    self.mem.add("Narration", part, self.w("w_script_line"), True, "scene")
+                    if self.director:
+                        self.director.add_beat(str(part))
+                    first = False
             elif kind == "narr":
                 t = max(now(), self.speech_end) + (0 if first else gap * self.cfg["delay_scale"])
                 self.speech_end = t
@@ -2498,7 +2549,9 @@ class Bridge:
                 gap = (self.cfg["reply_delay_seconds"] + 0.04 * len(l)) if (i == 0 and j == 0) else (self.rng.uniform(lo, hi) if j == 0 else 1.5)
                 self.speak(m.name, l, gap=gap)
                 self.mem.add(m.name, l, self.w("w_reply_to_player"), True, "squad")
-            prior.append((m.name, " ".join(lines)))
+            spoken = " ".join(l for l in lines if not isinstance(l, narration.Action))
+            if spoken:
+                prior.append((m.name, spoken))
 
     def weighted_pick(self, pool):
         tot = sum(max(p, 0.0001) for _, p in pool)

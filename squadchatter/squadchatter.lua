@@ -14,7 +14,7 @@
 
 addon.name    = 'squadchatter';
 addon.author  = 'Eric Tapia / 35 Mill Interactive';
-addon.version = '4.0.0';
+addon.version = '4.2.0';
 addon.desc    = 'Extras pack for XI Forever 0.4.22 squad chat: linkshell, guests, scenes. Party lines stay with Forever when its squad chat is on.';
 addon.link    = '';
 
@@ -263,6 +263,13 @@ local function inject(kind, speaker, text)
         local line = speaker .. ' : ' .. text;
         remember_injected(line);
         cm:AddChatMessage(MODE_SAY_IN, false, line);
+    elseif kind == 'act_you' or kind == 'act_other' then
+        local mode = tonumber(speaker);
+        if not mode or mode < 1 or mode > 255 or mode % 1 ~= 0 then
+            mode = kind == 'act_you' and 7 or 121;
+        end
+        remember_injected(text);
+        cm:AddChatMessage(mode, false, text);
     elseif kind == 'emote' then
         -- v3.3 fake emote line, e.g. 'Kade waves back.' printed in emote colour (chat mode 7)
         remember_injected(text);
@@ -773,6 +780,7 @@ end);
 -- Commands:  /sc ...   (alias /squadchatter)
 ---------------------------------------------------------------------------
 local HELP = {
+    '/sc colors                preview action chat colours',
     '/sc say <text>            speak to the whole squad',
     '/sc who                   who is in the squad + talkativeness',
     '/sc recap [update]        show the story so far (update = write a fresh summary)',
@@ -806,6 +814,13 @@ ashita.events.register('command', 'squadchatter_command', function (e)
         return;
     end
 
+    if verb == 'colors' then
+        sys('Pick narration.you_mode (purple) and narration.other_mode (gold) in config.json. Use /sc reload.');
+        for _, mode in ipairs({7, 15, 121, 123, 127, 158, 180, 200, 206}) do
+            inject('act_other', tostring(mode), 'Chat mode ' .. mode .. '   A traveller waves.');
+        end
+        return;
+    end
     if verb == 'on' or verb == 'off' then
         sc.enabled = (verb == 'on');
         sys('Capturing chat/events: ' .. (sc.enabled and 'ON' or 'OFF'));

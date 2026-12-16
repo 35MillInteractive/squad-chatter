@@ -9,6 +9,12 @@ TMP = tempfile.mkdtemp(prefix="scv3_")
 DST = os.path.join(TMP, "squadchatter")
 shutil.copytree(SRC, DST)
 sys.path.insert(0, DST)
+starter = os.path.join(DST, "squad", "kade.json")
+with open(starter) as h:
+    member = json.load(h)
+member["callouts"]["ws"] = ["Backhand Blow"]
+with open(starter, "w") as h:
+    json.dump(member, h)
 import sc_engine as E
 SD = E.SCData()
 json.dump({"enabled": True, "name": "Rinne", "job": "RDM/WHM", "role": "dps", "talkativeness": 70, "style": "mmo", "interests": [],
@@ -60,11 +66,11 @@ function setup(path, cb_inject, cb_print)
     GetResourceManager = function() return { GetString = function(self, t, id) return nil end } end,
     GetMemoryManager = function() return {
       GetParty = function() return {
-        GetMemberName = function(self, i) if i == 0 then return 'Cassidy' elseif i == 1 then return 'Kade' end return '' end,
-        GetMemberIsActive = function(self, i) return (i <= 1) and 1 or 0 end,
+        GetMemberName = function(self, i) if i == 0 then return 'Cassidy' elseif i == 1 then return 'Kade' elseif i == 2 then return 'Rinne' end return '' end,
+        GetMemberIsActive = function(self, i) return (i <= 2) and 1 or 0 end,
         GetMemberZone = function(self, i) return _state.zone end,
         GetMemberServerId = function(self, i) if i == 0 then return 100 elseif i == 1 then return 101 end return 0 end,
-        GetMemberTP = function(self, i) local n = (i == 0) and 'Cassidy' or 'Kade'; return _state.tp[n] or 0 end,
+        GetMemberTP = function(self, i) local n = (i == 0) and 'Cassidy' or (i == 1) and 'Kade' or 'Rinne'; return _state.tp[n] or 0 end,
       } end,
       GetTarget = function() return {
         GetIsSubTargetActive = function(self) return 0 end,
@@ -115,7 +121,10 @@ check("bridge connected", any("Tale keeper connected" in p for p in printed), pr
 
 tick(6, 0.4)
 check("bridge connected", any("Tale keeper connected" in p for p in printed), printed)
-G.set_ent(0x700, "Rinne", 102, 4.0)     # a squad mate that is a plain entity, not in the Ashita party list
+G.set_ent(0x700, "Rinne", 102, 4.0)     # summoned, but ID unavailable from party manager
+# Since 3.2 an unsummoned party member cannot speak. Keep the mock party ID
+# at zero so the second packet still exercises entity lookup. Leave Rinne
+# as the only closer for the opening, independent of starter sheet changes.
 
 def action(aid, cat, wsid, sc_msg=None, size_pad=0):
     proc = None

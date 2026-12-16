@@ -1,0 +1,282 @@
+{
+  "weaponskills": [
+    {
+      "id": 16,
+      "name": "Wasp Sting",
+      "key": "wasp_sting",
+      "skill": "dagger",
+      "jobs": [
+        "war",
+        "blm",
+        "rdm",
+        "thf",
+        "pld",
+        "drk",
+        "bst",
+        "brd",
+        "rng",
+        "sam",
+        "nin",
+        "drg",
+        "smn",
+        "cor",
+        "pup",
+        "dnc",
+        "sch",
+        "geo",
+        "tim"
+      ],
+      "skill_req": 5,
+      "sc": [
+        "scission"
+      ],
+      "era": "75",
+      "category": "normal"
+    },
+    {
+      "id": 17,
+      "name": "Viper Bite",
+      "key": "viper_bite",
+      "skill": "dagger",
+      "jobs": [
+        "rdm",
+        "thf",
+        "brd",
+        "rng",
+        "nin",
+        "dnc",
+        "tim"
+      ],
+      "skill_req": 100,
+      "sc": [
+        "scission"
+      ],
+      "era": "75",
+      "category": "normal"
+    },
+    {
+      "id": 18,
+      "name": "Shadowstitch",
+      "key": "shadowstitch",
+      "skill": "dagger",
+      "jobs": [
+        "war",
+        "blm",
+        "rdm",
+        "thf",
+        "pld",
+        "drk",
+        "bst",
+        "brd",
+        "rng",
+        "sam",
+        "nin",
+        "drg",
+        "smn",
+        "cor",
+        "pup",
+        "dnc",
+        "sch",
+        "geo",
+        "tim"
+      ],
+      "skill_req": 70,
+      "sc": [
+        "reverberation"
+      ],
+      "era": "75",
+      "category": "normal"
+    },
+    {
+      "id": 21,
+      "name": "Energy Steal",
+      "key": "energy_steal",
+      "skill": "dagger",
+      "jobs": [
+        "war",
+        "blm",
+        "rdm",
+        "thf",
+        "pld",
+        "drk",
+        "bst",
+        "brd",
+        "rng",
+        "sam",
+        "nin",
+        "drg",
+        "smn",
+        "cor",
+        "pup",
+        "dnc",
+        "sch",
+        "geo",
+        "tim"
+      ],
+      "skill_req": 150,
+      "sc": [],
+      "era": "75",
+      "category": "normal"
+    },
+    {
+      "id": 22,
+      "name": "Energy Drain",
+      "key": "energy_drain",
+      "skill": "dagger",
+      "jobs": [
+        "rdm",
+        "thf",
+        "brd",
+        "rng",
+        "nin",
+        "dnc",
+        "tim"
+      ],
+      "skill_req": 175,
+      "sc": [],
+      "era": "75",
+      "category": "normal"
+    },
+    {
+      "id": 208,
+      "name": "Hot Shot",
+      "key": "hot_shot",
+      "skill": "marksmanship",
+      "jobs": [
+        "rng",
+        "cor",
+        "tim"
+      ],
+      "skill_req": 5,
+      "sc": [
+        "liquefaction",
+        "transfixion"
+      ],
+      "era": "75",
+      "category": "normal"
+    },
+    {
+      "id": 209,
+      "name": "Split Shot",
+      "key": "split_shot",
+      "skill": "marksmanship",
+      "jobs": [
+        "rng",
+        "cor",
+        "tim"
+      ],
+      "skill_req": 40,
+      "sc": [
+        "reverberation",
+        "transfixion"
+      ],
+      "era": "75",
+      "category": "normal"
+    },
+    {
+      "id": 210,
+      "name": "Sniper Shot",
+      "key": "sniper_shot",
+      "skill": "marksmanship",
+      "jobs": [
+        "rng",
+        "cor",
+        "tim"
+      ],
+      "skill_req": 80,
+      "sc": [
+        "liquefaction",
+        "transfixion"
+      ],
+      "era": "75",
+      "category": "normal"
+    },
+    {
+      "id": 212,
+      "name": "Slug Shot",
+      "key": "slug_shot",
+      "skill": "marksmanship",
+      "jobs": [
+        "rng",
+        "cor",
+        "tim"
+      ],
+      "skill_req": 175,
+      "sc": [
+        "reverberation",
+        "transfixion",
+        "detonation"
+      ],
+      "era": "75",
+      "category": "normal"
+    },
+    {
+      "id": 213,
+      "name": "Blast Shot",
+      "key": "blast_shot",
+      "skill": "marksmanship",
+      "jobs": [
+        "rng",
+        "tim"
+      ],
+      "skill_req": 200,
+      "sc": [
+        "induration",
+        "transfixion"
+      ],
+      "era": "75",
+      "category": "normal"
+    },
+    {
+      "id": 214,
+      "name": "Heavy Shot",
+      "key": "heavy_shot",
+      "skill": "marksmanship",
+      "jobs": [
+        "rng",
+        "tim"
+      ],
+      "skill_req": 225,
+      "sc": [
+        "fusion"
+      ],
+      "era": "75",
+      "category": "normal"
+    },
+    {
+      "id": 236,
+      "name": "Time Vortex",
+      "key": "time_vortex",
+      "skill": "dagger",
+      "jobs": [
+        "tim"
+      ],
+      "skill_req": null,
+      "sc": [
+        "detonation",
+        "impaction"
+      ],
+      "era": "75",
+      "category": "pack",
+      "weapon": "Secondhand Dirk, Minute Hand, Hour Hand or Aeon Hand"
+    },
+    {
+      "id": 237,
+      "name": "Final Hour",
+      "key": "final_hour",
+      "skill": "marksmanship",
+      "jobs": [
+        "tim"
+      ],
+      "skill_req": null,
+      "sc": [
+        "darkness",
+        "fragmentation"
+      ],
+      "era": "75",
+      "category": "pack",
+      "weapon": "Epoch's End",
+      "aftermath": "Enmity -20 for 30 seconds, or 45 with Hourkeeper's Coat, on a damaging hit."
+    }
+  ]
+}

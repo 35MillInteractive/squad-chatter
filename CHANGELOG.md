@@ -1,5 +1,13 @@
 # SquadChatter changelog
 
+## Squad Chatter 4.2.0
+
+- On Windows, open **Updates → Check for updates** to see the next stable release and its notes. Close Forever, the game and servers before using **Install and restart**. Squad Chatter saves the bridge state, checks the download, then reopens. A launcher installation stays managed by Forever. Manual installs keep their files in place.
+- Coming from 4.1? Use **Mods → Check for mod updates** in Forever this time, or install the release ZIP if you installed by hand. The new Updates tab is available from 4.2 onward.
+- Actions appear on separate lines, each starting with the actor’s name. Use `/sc colors` to preview the chat colours and adjust `narration.you_mode` and `narration.other_mode` as needed.
+- Altonis supplies its own guests and story pack. Vanilla Forever stays independent.
+- Linux players can start the bridge with `sh squadchatter/start_bridge.sh` from the unpacked release. The desktop app requires Windows.
+
 ## v4.1.0 (a Forever Mods-page mod, and the Squad Chatter app)
 
 - **Squad Chatter app** (`SquadChatter.exe`): runs the bridge for you, with no console window. It checks Python, Ollama, the `llama3.2:3b` model (with a Download button), whether the add-on is turned on, who speaks for your squad in party chat, and your content packs. What your squad, guests and linkshell say shows as a chat feed; the raw log is one tab over. Mixed / AI / Written is one click. The desktop shortcut opens it. `start_bridge.bat` still works.

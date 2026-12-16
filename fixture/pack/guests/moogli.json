@@ -1,5 +1,4 @@
 {
-  "_help": "Guest NPC sheet. 'names' = the NPC names in game that use this sheet (case-insensitive). 'zone' (optional) limits it to one zone name or id. 'story': true = this NPC can matter to the story (their lines with you can weigh like canon); false = flavor only. 'special': true = more active, greets you when you talk to them. 'style' optional: fantasy | mmo | mixed (else the global style). talkativeness 0-100. enabled false = this NPC never becomes a guest.",
   "enabled": true,
   "names": [
     "Moogli"

@@ -6,7 +6,10 @@ from lupa.luajit21 import LuaRuntime
 
 SRC = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "squadchatter"))
 TMP = tempfile.mkdtemp(prefix="scv2_")
-DST = os.path.join(TMP, "squadchatter")
+DST = os.path.join(TMP, "Ashita", "addons", "squadchatter")
+os.makedirs(os.path.join(TMP, "server", "modules", "kingdom", "time_mage"))
+open(os.path.join(TMP,"server","modules","kingdom","time_mage","shops.lua"),"w").close()
+shutil.copytree(os.path.join(SRC, "..", "fixture", "pack"), os.path.join(TMP,"Ashita","squadchatter-packs","altonis"))
 shutil.copytree(SRC, DST)
 srv = mock_ollama.start(); port = srv.server_address[1]
 cfgp = os.path.join(DST, "config.json")

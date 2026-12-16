@@ -1,0 +1,39 @@
+{
+  "pack": "altonis",
+  "names": [
+    "Moogle Cadet"
+  ],
+  "zone": [
+    241,
+    235,
+    230,
+    243,
+    50
+  ],
+  "enabled": true,
+  "story": false,
+  "special": true,
+  "talkativeness": 55,
+  "personality": "A traveling supply clerk from Port Altonis. Carries Time Mage supplies through level 50. Refers adventurers to the Time Mage Mog at the port for later stock.",
+  "speech_style": "Brisk, proud of a neatly packed bag. Occasionally counts the stock twice.",
+  "voice_examples": [
+    "Thirty-four lines on the manifest, kupo. I checked twice!",
+    "Up to level fifty, right here. For the rest, ask the Time Mage Mog.",
+    "Scrolls stay dry if you pack the lid first, kupo."
+  ],
+  "interests": [
+    {
+      "topic": "Supplying adventurers",
+      "weight": 0.85,
+      "keywords": [
+        "scroll",
+        "supplies",
+        "level",
+        "gear",
+        "gil",
+        "shop",
+        "port"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+== celcius_second_bell
+title: The spare bell
+when: zone 199
+once: yes
+narrate: Two notes ring across the deck. The second comes from inside Nomadi's coat.
+@wait 2
+Nomadi: A spare bell, kupo. In case the first one forgets what time it is.
+@wait 2
+Moogli: Yesterday you said it was for dinner.
+
+== altonis_raking_light
+title: A line of light
+when: zone Reisenjima
+once: yes
+narrate: A line of light moves across the grass. For a moment, every blade points the same way.
+
+== brass_in_the_cuff
+title: Brass in the cuff
+when: item Minute Hand
+once: yes
+narrate: The new hand catches the light. A tiny curl of brass slips from your cuff.

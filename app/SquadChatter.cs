@@ -364,6 +364,7 @@ public class MainWindow : Window {
   var tabs = new TabControl { Background = B(Clear), BorderThickness = new Thickness(0) };
   tabs.Items.Add(new TabItem { Header = "Conversation", Content = Box(chatScroll, Panel, 12) });
   tabs.Items.Add(new TabItem { Header = "Bridge log", Content = Box(logBox, "#150F1B", 4) });
+  tabs.Items.Add(new TabItem { Header = "Updates", Content = BuildUpdates() });
   var right = new Grid();
   right.RowDefinitions.Add(new RowDefinition());
   right.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -863,6 +864,104 @@ public class MainWindow : Window {
     Dispatcher.BeginInvoke(new Action(() => AddChat("sys", "", "Ollama could not be started (" + e.Message + "). Install it from ollama.com first.")));
    }
   });
+ }
+
+ // Updates are opt-in. Only the confirmed helper runs after this window closes.
+ Button checkUpdate, installUpdate;
+ TextBlock updateText, releaseText;
+ string updateVersion, updateSha, updateHome;
+ bool handingOff;
+ const string Releases = "https://github.com/35MillInteractive/squad-chatter/releases/latest";
+
+ UIElement BuildUpdates() {
+  updateText = T("Check GitHub for the latest stable version of Squad Chatter.", 15, Muted);
+  releaseText = T("", 14, White);
+  checkUpdate = Btn("Check for updates", async () => await CheckUpdate(), "small");
+  installUpdate = Btn("Install and restart", InstallUpdate, "gold");
+  installUpdate.Visibility = Visibility.Collapsed;
+  var rows = Stack(T("Squad Chatter updates", 20, Gold, true), Gap(updateText, 0, 7, 0, 13),
+      Row(checkUpdate, Btn("Release notes", () => OpenUrl(Releases), "small")),
+      Gap(releaseText, 0, 18, 0, 14), installUpdate,
+      Gap(T("Your settings, squad sheets, linkshell and stories stay with you. Close the game, servers and Forever before installing. The app will reopen when the update finishes.", 13, Muted), 0, 14));
+  installUpdate.HorizontalAlignment = HorizontalAlignment.Left;
+  return Box(new ScrollViewer { Content = rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, Panel, 18);
+ }
+
+ ProcessStartInfo UpdateJob(string args) {
+  if (String.IsNullOrEmpty(home) || String.IsNullOrEmpty(bridge.Python)) throw new InvalidOperationException();
+  var script = Path.Combine(home, "sc_update.py");
+  if (!File.Exists(script)) throw new FileNotFoundException();
+  return new ProcessStartInfo(bridge.Python, "-I -B -X utf8 \"" + script + "\" " + args) {
+   WorkingDirectory = Path.GetTempPath(), CreateNoWindow = true, UseShellExecute = false
+  };
+ }
+
+ async Task CheckUpdate() {
+  checkUpdate.IsEnabled = false;
+  installUpdate.Visibility = Visibility.Collapsed;
+  updateText.Text = "Checking GitHub…";
+  releaseText.Text = "";
+  try {
+   var forHome = home;
+   var job = UpdateJob("--check");
+   job.RedirectStandardOutput = true;
+   job.StandardOutputEncoding = Encoding.UTF8;
+   var reply = await Task.Run(() => {
+    using (var p = Process.Start(job)) {
+     var output = p.StandardOutput.ReadToEndAsync();
+     if (!p.WaitForExit(85000)) throw new TimeoutException();
+     return new JavaScriptSerializer().Deserialize<J>(output.GetAwaiter().GetResult());
+    }
+   });
+   if (forHome != home) throw new InvalidOperationException();
+   if (S(reply, "error") != null) { updateText.Text = S(reply, "error"); return; }
+   updateHome = forHome;
+   updateVersion = S(reply, "version");
+   updateSha = S(reply, "checksum");
+   string current = S(reply, "current");
+   if (String.IsNullOrEmpty(current)) throw new InvalidDataException();
+   if (updateSha == null && updateVersion == current) {
+    updateText.Text = "You’re up to date · " + current;
+    return;
+   }
+   if (!Regex.IsMatch(updateVersion ?? "", @"^\d+\.\d+\.\d+$") ||
+       !Regex.IsMatch(updateSha ?? "", @"^[a-f0-9]{64}$")) throw new InvalidDataException();
+   updateText.Text = "Installed " + current + "   →   Available " + updateVersion;
+   releaseText.Text = S(reply, "notes") ?? "";
+   installUpdate.Visibility = Visibility.Visible;
+  } catch {
+   updateText.Text = "Couldn’t check for updates. Check Python and your connection, or use Forever’s Mods page.";
+  } finally { checkUpdate.IsEnabled = true; }
+ }
+
+ async void InstallUpdate() {
+  if (handingOff || updateHome != home || !IsLoaded) return;
+  if (MessageBox.Show(this, "Close Forever, the game and all servers before continuing.\n\nStop your bridge, verify and install Squad Chatter " +
+      updateVersion + " and reopen the app?", "Update Squad Chatter", MessageBoxButton.YesNo,
+      MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+  handingOff = true;
+  IsEnabled = false;
+  wantRestart = false;
+  try {
+   var args = "--apply " + updateVersion + " " + updateSha + " " + Process.GetCurrentProcess().Id;
+   if (!String.IsNullOrWhiteSpace(opts.Kit)) args += " --kit \"" + Path.GetFullPath(opts.Kit).TrimEnd('\\','/') + "\"";
+   var job = UpdateJob(args);
+   if (bridge.Running) {
+    updateText.Text = "Saving your story and stopping the bridge…";
+    File.WriteAllText(Path.Combine(home, "bridge", "stop.request"), "");
+    for (int i = 0; i < 75 && bridge.Running; ++i) await Task.Delay(200);
+    if (bridge.Running || !IsLoaded) throw new InvalidOperationException();
+   }
+   SaveSettings();
+   using (var worker = Process.Start(job)) {
+    if (worker == null) throw new InvalidOperationException();
+   }
+   closing = true;
+   Close();
+  } catch {
+   handingOff = false; IsEnabled = true;
+   updateText.Text = "Couldn’t start the updater. Stop the bridge and try again.";
+  }
  }
 
  void OpenFolder() { if (home != null) try { Process.Start("explorer.exe", "\"" + home + "\""); } catch { } }

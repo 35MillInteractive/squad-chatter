@@ -11,11 +11,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 
 # Names are the check() strings. A FAIL line that contains one of these, in that file, is allowed.
-KNOWN = {
-    "test_logic.py": ("scenes parsed", "say trigger case-insens"),
-    "test_v2_logic.py": ("guest sheets loaded", "Moogli matched its sheet"),
-    "e2e_v3.py": ("player WS (packet 0x028)",),
-}
+KNOWN = {}  # No legacy test exceptions in 4.2.
 
 TIMEOUT = 180
 

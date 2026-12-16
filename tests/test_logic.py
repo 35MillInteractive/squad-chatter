@@ -5,7 +5,10 @@ import mock_ollama
 
 SRC = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "squadchatter"))
 TMP = tempfile.mkdtemp(prefix="sclogic_")
-DST = os.path.join(TMP, "sc")
+DST = os.path.join(TMP, "Ashita", "addons", "squadchatter")
+os.makedirs(os.path.join(TMP, "server", "modules", "kingdom", "time_mage"))
+open(os.path.join(TMP,"server","modules","kingdom","time_mage","shops.lua"),"w").close()
+shutil.copytree(os.path.join(SRC, "..", "fixture", "pack"), os.path.join(TMP,"Ashita","squadchatter-packs","altonis"))
 shutil.copytree(SRC, DST)
 sys.path.insert(0, DST)
 import squadchatter_bridge as B

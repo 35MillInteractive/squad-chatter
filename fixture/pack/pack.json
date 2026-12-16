@@ -1,0 +1,33 @@
+{
+  "id": "altonis",
+  "name": "Kingdom of Altonis",
+  "detect": {
+    "paths": [
+      "server/modules/kingdom/time_mage/shops.lua",
+      "server/modules/world41/reisenjima_route.lua",
+      "Ashita/addons/altoniswin"
+    ],
+    "runtime_zone_words": [
+      "Port Altonis",
+      "Altonis"
+    ],
+    "runtime_names": [
+      "Moogli",
+      "Nomadi",
+      "Celcius",
+      "Clockmaker Mog",
+      "Time Mage Mog",
+      "Moogle Cadet"
+    ]
+  },
+  "guests_dir": "guests",
+  "scenes": [
+    "port_altonis_scene.txt",
+    "time_mage.txt"
+  ],
+  "world_marker": "altonis",
+  "lore_file": "lore.md",
+  "ws_extra": "ws_extra.json",
+  "version": "6.2.0",
+  "min_squadchatter": "4.1.0"
+}

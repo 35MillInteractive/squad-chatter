@@ -84,12 +84,12 @@ try:
     # ---- packs other mods install
     import packs
     ext = os.path.join(ashita, "squadchatter-packs")
-    shutil.copytree(os.path.join(dest, "packs", "altonis"), os.path.join(ext, "altonis"))
+    shutil.copytree(os.path.join(REPO, "fixture", "pack"), os.path.join(ext, "altonis"))
     pj = os.path.join(ext, "altonis", "pack.json")
     man = json.load(open(pj, encoding="utf-8-sig"))
     man["version"] = "6.0.0"
     json.dump(man, open(pj, "w"), indent=2)
-    shutil.copytree(os.path.join(dest, "packs", "altonis"), os.path.join(ext, "future"))
+    shutil.copytree(os.path.join(REPO, "fixture", "pack"), os.path.join(ext, "future"))
     fj = os.path.join(ext, "future", "pack.json")
     fman = json.load(open(fj, encoding="utf-8-sig"))
     fman.update(id="future", name="Future pack", min_squadchatter="99.0")

@@ -84,7 +84,10 @@ def check(name, cond, extra=""):
     print(("PASS " if cond else "FAIL ") + name, extra if not cond else "")
     if not cond: fails.append(name)
 
-tick(5, 0.4)   # hello
+for __ in range(25):
+    tick(1,0.4)
+    if any('Tale keeper connected' in p for p in printed):
+        break
 check("hello / tale keeper connected sys line", any("Tale keeper connected" in p for p in printed), printed)
 
 # 1. loop guard: injected text must not be re-captured

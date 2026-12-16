@@ -1,8 +1,16 @@
-# Squad Chatter 4.1.0
+# Squad Chatter 4.2.0
 
 Give your XI Forever Offline squad a voice, talk to guests and follow your story as you travel. The new Windows app runs the bridge between Ashita and your local model. You can also play written scenes without a model.
 
 **Playing on Forever 0.4.27 or later?** Open **Mods → Add from GitHub** and enter `35MillInteractive/squad-chatter`. Then [turn on the add-on and start the bridge](#install-from-the-mods-page). For a standalone install, use the [release zip](https://github.com/35MillInteractive/squad-chatter/releases/latest).
+
+## Squad Chatter 4.2.0
+
+- On Windows, open **Updates → Check for updates** to see the next stable release and its notes. Close Forever, the game and servers before using **Install and restart**. Squad Chatter saves the bridge state, checks the download, then reopens. A launcher installation stays managed by Forever. Manual installs keep their files in place.
+- Coming from 4.1? Use **Mods → Check for mod updates** in Forever this time, or install the release ZIP if you installed by hand. The new Updates tab is available from 4.2 onward.
+- Actions appear on separate lines, each starting with the actor’s name. Use `/sc colors` to preview the chat colours and adjust `narration.you_mode` and `narration.other_mode` as needed.
+- Altonis supplies its own guests and story pack. Vanilla Forever stays independent.
+- Linux players can start the bridge with `sh squadchatter/start_bridge.sh` from the unpacked release. The desktop app requires Windows.
 
 ## Two ways to play
 
@@ -78,7 +86,7 @@ To uninstall, choose **Turn off** before **Remove from list**. Turning it off re
 
 ## Standalone Windows installer
 
-1. Download **SquadChatter-v4.1.0.zip** from [Releases](https://github.com/35MillInteractive/squad-chatter/releases/tag/v4.1.0) and extract it. The release zip includes the compiled app.
+1. Download **SquadChatter-v4.2.0.zip** from [Releases](https://github.com/35MillInteractive/squad-chatter/releases/tag/v4.2.0) and extract it. The release zip includes the compiled app.
 2. Close the game, Ashita, xiloader and any Squad Chatter app or bridge window. Double-click **`Install-SquadChatter.bat`**.
 3. Confirm your Forever folder. The installer copies the add-on, preserves your existing sheets and story, adds `/addon load squadchatter` to `Ashita\scripts\xiforever.txt` and creates a **SquadChatter Bridge** desktop shortcut. It can help you install Python and Ollama and pull the model.
 4. Open the shortcut and choose **Start the bridge**. Use **`Uninstall-SquadChatter.bat`** to remove a standalone installation.
@@ -94,7 +102,7 @@ The checklist tells you what is ready. Choose **Check again** after fixing a war
 | Ollama | The local AI service is reachable. Start Ollama if you want AI lines. |
 | Model | If `llama3.2:3b` is missing, choose **Download** and follow progress in **Bridge log**. |
 | Party chat | **Full Squad Chatter** means Squad Chatter handles party replies. **Extras only** means Forever handles them. Both are valid. |
-| Content packs | Each pack shows whether it is active and why. An inactive Altonis pack is normal on vanilla Forever. |
+| Content packs | Each pack shows whether it is active and why. No Altonis pack is expected on vanilla Forever. |
 
 **Mixed** plays written scenes when they trigger and uses AI between scenes. **AI** lets the local model write the dialogue. **Written** uses scripted scenes and written lines without a model. Switching modes restarts a running bridge.
 
@@ -154,3 +162,31 @@ Ollama and the model weights are their own projects. This repo does not ship a m
 ## License
 
 The code is licensed under [MIT](LICENSE). See the license for the copyright notice.
+
+Altonis supplies its own pack. Install it through the Mods page to add Port Altonis and its guests.
+
+## Linux
+
+Use a native Linux installation of Python 3 and Ollama. Start Ollama and check that the model is available with `ollama list`. If you need to install it, run `ollama pull llama3.2:3b`.
+
+The Mods page's Open button cannot launch the Windows Squad Chatter app on Linux. To run the bridge, open a terminal in the mod directory and enter
+
+```sh
+sh squadchatter/start_bridge.sh
+```
+
+Leave the terminal open while playing. Press Ctrl+C there to stop the bridge. The script starts the bridge only. The Windows app is still Windows-only.
+
+The Linux launcher and Steam Deck setup still need testing with Squad Chatter. Forever disables its own AI chat on Steam Deck. Check memory and game performance before using a local model there.
+
+## Narration
+
+A party member or guest can mix dialogue and an action in one reply.
+Actions appear on their own lines in the order they happened. Use
+`/sc colors` to preview local colours. In `config.json`, set
+`narration.you_mode` for your actions (default 7) and
+`narration.other_mode` for others (default 121). Run `/sc reload`.
+Set `narration.enabled` to false to hide actions. The default
+`max_per_reply` is one action. Two people acting in the same beat get
+one line each. Scripts accept `act: Lio nods.` alongside existing
+`narrate:` lines. Member sheets can specify `pronouns`, e.g. `she/her`.

@@ -31,38 +31,21 @@ jobs:
       - name: Build the zip (one zip for the launcher's Mods page and for the installer)
         run: |
           set -euo pipefail
-          STAGE="SquadChatter-v${VER}"
-          rm -rf "$STAGE"
-          mkdir -p "$STAGE/installer" "$STAGE/docs"
-          # The launcher unpacks the folder that holds mod.json and runs install.py from it.
-          cp launcher/mod.json launcher/install.py "$STAGE/"
-          cp Install-SquadChatter.bat Uninstall-SquadChatter.bat install.bat LICENSE README.md CHANGELOG.md "$STAGE/"
-          cp -a installer/. "$STAGE/installer/"
-          cp -a squadchatter "$STAGE/squadchatter"
-          cp -a docs/. "$STAGE/docs/"
-          # runtime files are not part of the package
-          find "$STAGE/squadchatter" -type d -name '__pycache__' -print0 | xargs -0r rm -rf
-          find "$STAGE/squadchatter/bridge" -type f ! -name 'README.txt' -delete
-          rm -f "$STAGE/squadchatter/app_settings.json"
-          test -f "$STAGE/squadchatter/SquadChatter.exe"
-          7z a -tzip "SquadChatter-v${VER}.zip" "$STAGE" > /dev/null
-          cp launcher/mod.json mod.json
-          sha256sum "SquadChatter-v${VER}.zip" mod.json > SHA256SUMS.txt
-          cat SHA256SUMS.txt
-      - name: Pick release notes
-        run: |
-          set -euo pipefail
+          python -B tests/test_updates.py
+          python -B tools/package_release.py --out .
           if [ -f "docs/release-notes/${GITHUB_REF_NAME}.md" ]; then
             cp "docs/release-notes/${GITHUB_REF_NAME}.md" release-notes.md
           else
             printf 'Squad Chatter %s\n\nSee CHANGELOG.md.\n' "${GITHUB_REF_NAME}" > release-notes.md
           fi
-      - name: Publish GitHub release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            SquadChatter-v*.zip
-            mod.json
-            SHA256SUMS.txt
-          body_path: release-notes.md
-          fail_on_unmatched_files: true
+      - name: Publish a new release without overwriting sealed assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if gh release view "$GITHUB_REF_NAME" --json tagName >/dev/null 2>&1; then
+            echo "Release already exists. Keeping its assets."
+            exit 0
+          fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Squad Chatter $VER" \
+            --notes-file release-notes.md "SquadChatter-v$VER.zip" mod.json SHA256SUMS.txt
