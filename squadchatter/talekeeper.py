@@ -451,8 +451,53 @@ class Director:
             s += " [%s]" % ", ".join(extra)
         return s
 
+    @staticmethod
+    def _fill_player(text, player):
+        if not text or not player:
+            return text or ""
+        return re.sub(r"\{(?:player|master)\}", player, text, flags=re.I)
+
+    @classmethod
+    def _personal_topics(cls, member, player=""):
+        """Extract concrete hooks, relationships, and backstory snippets from a member sheet."""
+        if member is None:
+            return []
+        d = getattr(member, "data", None) or {}
+        if not isinstance(d, dict):
+            return []
+        items = []
+
+        def _add(kind, raw):
+            if not raw:
+                return
+            if isinstance(raw, dict):
+                vals = ["%s: %s" % (k, v) for k, v in raw.items() if str(v).strip()]
+            elif isinstance(raw, list):
+                vals = [str(x).strip() for x in raw if str(x).strip()]
+            else:
+                vals = [x.strip() for x in re.split(r"[\r\n;]+", str(raw)) if x.strip()]
+            for v in vals:
+                v = cls._fill_player(v, player).strip()
+                if v:
+                    items.append((kind, v[:220]))
+
+        _add("hook", d.get("story_hooks") or d.get("hooks"))
+        _add("relationship", d.get("relationships"))
+        bs = d.get("backstory")
+        if isinstance(bs, str) and bs.strip():
+            sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+", bs.strip()) if len(s.strip()) >= 18]
+            for s in sents[:6]:
+                items.append(("backstory", cls._fill_player(s, player)[:220]))
+        if not items and isinstance(d.get("personality"), str):
+            pers = d["personality"]
+            for kind, label in (("hook", "Story hooks"), ("relationship", "Relationships"), ("backstory", "Backstory")):
+                m_ = re.search(r"\b%s:\s*(.+?)(?=\s+(?:Quirk|Goal|Fear|Backstory|Story hooks|Relationships):|$)" % label, pers, re.I)
+                if m_:
+                    _add(kind, m_.group(1))
+        return items
+
     # ---- ambient topic choice
-    def choose_topic(self, rng, member, zone_name, weather=None, vtime=None, force=None):
+    def choose_topic(self, rng, member, zone_name, weather=None, vtime=None, force=None, player=""):
         """-> (source, hint). source in player_story | mission | zone | interest. Player story first (and always honoured)."""
         c = self.cfg()
         ps_share = float(c.get("player_story_share", 0.35))
@@ -468,7 +513,8 @@ class Director:
         if not zone_name:
             rest.pop("zone")
         topics_int = sorted(member.interests, key=lambda i: -i["weight"])[:3] if member is not None and getattr(member, "interests", None) else []
-        if not topics_int:
+        personal = self._personal_topics(member, player=player)
+        if not topics_int and not personal:
             rest.pop("interest")
         tot = sum(rest.values())
         remain = 1.0 - have.get("player_story", 0.0)
@@ -511,7 +557,15 @@ class Director:
             if wx:
                 hint += " Right now " + " and ".join(wx) + "."
         elif pick == "interest":
-            it = topics_int[int(rng.random() * len(topics_int)) % len(topics_int)]
-            hint = "Maybe touch on: %s." % it["topic"]
+            if personal and (not topics_int or rng.random() < 0.65):
+                kind, detail = personal[int(rng.random() * len(personal)) % len(personal)]
+                if kind == "relationship":
+                    hint = ('Draw naturally on this relationship (remember: only people listed as PRESENT can hear you; '
+                            'anyone away is only a memory): "%s".' % detail)
+                else:
+                    hint = 'Draw naturally on this from your own background: "%s".' % detail
+            else:
+                it = topics_int[int(rng.random() * len(topics_int)) % len(topics_int)]
+                hint = "Maybe touch on: %s." % it["topic"]
         self.last_choice = (pick, hint)
         return pick, hint

@@ -65,6 +65,7 @@ Styles: `fantasy` is in-character, `mmo` is fellow-player banter (pulls, TP, gea
 | Command | What it does |
 |---|---|
 | `/sc emotes` | Print on/off, reply style, and the per-mate cooldown. |
+| `/sc narration on\|off` | Toggle third-person `*action*` narration lines and prompt rules (persisted to `config.json`). |
 | `/sc emotes on` | Turn reactions on and save `config.json`. |
 | `/sc emotes off` | Turn reactions off and save. |
 | `/sc emotes test` | Pretend you waved at the first summoned mate (or at Kade if nobody is summoned) and run the normal reaction. |

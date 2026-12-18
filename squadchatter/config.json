@@ -55,6 +55,7 @@
     "_model": "Any model you have pulled. Squad Chatter 4.0 keeps llama3.2:3b. Forever's own sidecar uses gemma4:12b (about 8 GB). This pack stays on the small model so linkshell, guest, and scene lines do not load a second large model next to Forever.",
     "keep_alive": "30m",
     "num_predict": 120,
+    "num_ctx": 8192,
     "temperature": 0.8,
     "timeout_seconds": 60,
     "think": false,

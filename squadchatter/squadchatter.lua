@@ -14,7 +14,7 @@
 
 addon.name    = 'squadchatter';
 addon.author  = 'Eric Tapia / 35 Mill Interactive';
-addon.version = '4.2.0';
+addon.version = '4.2.1';
 addon.desc    = 'Extras pack for XI Forever 0.4.22 squad chat: linkshell, guests, scenes. Party lines stay with Forever when its squad chat is on.';
 addon.link    = '';
 
@@ -780,6 +780,7 @@ end);
 -- Commands:  /sc ...   (alias /squadchatter)
 ---------------------------------------------------------------------------
 local HELP = {
+    '/sc narration on|off      toggle *action* narration lines',
     '/sc colors                preview action chat colours',
     '/sc say <text>            speak to the whole squad',
     '/sc who                   who is in the squad + talkativeness',

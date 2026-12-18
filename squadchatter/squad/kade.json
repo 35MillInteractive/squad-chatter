@@ -8,11 +8,11 @@
   ],
   "slot": 1,
   "race": "Galka",
-  "job": "MNK/WAR",
+  "job": "WAR/MNK",
   "role": "tank",
   "talkativeness": 35,
   "mood": "quiet",
-  "personality": "A huge, steady Galka monk who takes the front line without being asked. Gruff on the outside, a gentle giant underneath. Fiercely protective of the player. Dry, understated humor; speaks in short, deliberate sentences. Rarely complains. Gets quietly excited about worthy opponents and good food.",
+  "personality": "A huge, steady Galka warrior training toward paladin who takes the front line without being asked. Gruff on the outside, a gentle giant underneath. Fiercely protective of the player. Dry, understated humor; speaks in short, deliberate sentences. Rarely complains. Gets quietly excited about worthy opponents and good food.",
   "speech_style": "Low, slow, brief. Plain words. Occasional dry joke. Never gushes. Uses the player's name.",
   "likes": [
     "a strong opponent",

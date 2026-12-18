@@ -29,7 +29,7 @@ import traceback
 import urllib.error
 import urllib.request
 
-VERSION = "4.2.0"
+VERSION = "4.2.1"
 
 # --------------------------------------------------------------------------- paths
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -79,7 +79,7 @@ DEFAULT_CONFIG = {
     "player_name": "",
     "player_desc": "",
     "ollama": {"url": "http://localhost:11434", "model": "llama3.2:3b", "keep_alive": "30m", "think": False,
-               "num_predict": 120, "temperature": 0.8, "timeout_seconds": 60},
+               "num_predict": 120, "num_ctx": 8192, "temperature": 0.8, "timeout_seconds": 60},
     "chance": 35, "chime_chance": 25, "max_chimes": 1, "ambient_cooldown_seconds": 8,
     "idle_chatter_seconds": 300, "max_reply_chars": 100, "max_reply_lines": 2,
     "reply_delay_seconds": 1.0, "scene_line_gap_seconds": 2.5, "scene_quiet_seconds": 8,
@@ -243,8 +243,19 @@ def strip_think(text):
     return text.strip()
 
 
+def strip_ffxi_codes(text):
+    """Strip FFXI chat colour/control sequences (0x1E/0x1F/0x7F + payload byte, auto-translate markers)."""
+    if not text:
+        return ""
+    text = re.sub(r"[\x1e\x1f\x7f].", "", text, flags=re.S)
+    text = re.sub(r"\xef[\x27\x28]", "", text)
+    text = re.sub(r"[\x00-\x1f\x7f]", " ", text)
+    return text
+
+
 def ascii_chat(text):
     """FFXI chat is happiest with plain ASCII."""
+    text = strip_ffxi_codes(text or "")
     rep = {"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2013": "-", "\u2014": "-",
            "\u2026": "...", "\u00a0": " "}
     for a, b in rep.items():
@@ -252,6 +263,24 @@ def ascii_chat(text):
     text = text.encode("ascii", "ignore").decode("ascii")
     text = re.sub(r"[\x00-\x1f\x7f]", " ", text)
     return re.sub(r"\s+", " ", text).strip()
+
+
+def clean_recap(text):
+    """Strip LLM boilerplate like 'Here's a recap:' or 'Option 1 / Option 2' from auto-recap text."""
+    if not text:
+        return ""
+    t = text.strip()
+    t = re.split(r"\n\s*(?:\*\*)?(?:Option\s*[2-9]|Alternative\b|---)", t, maxsplit=1, flags=re.I)[0].strip()
+    lines = [l.strip() for l in t.splitlines() if l.strip()]
+    cleaned = []
+    for l in lines:
+        if re.match(r"^(?:\*\*|#+\s*)?(?:sure[,!]?\s*)?(?:here(?:'s| is)\s+(?:a\s+|the\s+)?(?:short\s+|brief\s+)?(?:story\s+)?(?:recap|summary)|previously on\.{0,3}|option\s*1|recap|summary)\s*:?\s*(?:\*\*)?$", l, flags=re.I):
+            continue
+        l = re.sub(r"^(?:\*\*)?(?:sure[,!]?\s*)?(?:here(?:'s| is)\s+(?:a\s+|the\s+)?(?:short\s+|brief\s+)?(?:story\s+)?(?:recap|summary)|previously on\.{0,3}|option\s*1|recap|summary)\s*:\s*(?:\*\*)?", "", l, flags=re.I)
+        l = re.sub(r"^[-*]\s+", "", l).strip()
+        if l:
+            cleaned.append(l)
+    return ascii_chat(" ".join(cleaned))
 
 
 def parse_level(val, default=50):
@@ -822,7 +851,8 @@ class Memory:
                              {"role": "user", "content": prompt}], num_predict=140, quiet=True)
         if not out:
             return None
-        return ascii_chat(out)[:700]
+        out = clean_recap(out)[:700]
+        return out or None
 
 
 # --------------------------------------------------------------------------- Ollama
@@ -854,6 +884,7 @@ class LLM:
         payload = {"model": o["model"], "messages": messages, "stream": False, "keep_alive": o["keep_alive"],
                    "think": bool(o.get("think", False)),
                    "options": {"num_predict": int(num_predict or o["num_predict"]),
+                               "num_ctx": int(o.get("num_ctx", 8192)),
                                "temperature": float(o["temperature"]), "top_p": 0.9}}
         try:
             data = self._post("/api/chat", payload, float(o["timeout_seconds"]))
@@ -1441,24 +1472,28 @@ class Bridge:
     # ---- LLM prompt
     def era_rules(self, m):
         c = self.cfg
+        if narration.options(c)["enabled"]:
+            narr_rule = "Write speech as plain text. Optionally include one brief action in *asterisks*, with names in the third person, never I or you inside the action."
+        else:
+            narr_rule = "Spoken dialogue only: no asterisks, no stage directions, no action narration."
         if getattr(m, "is_guest", False):
             return (
                 "You are %s, an NPC in Vana'diel (Final Fantasy XI, 75-level era) whom %s, an adventurer, has stopped to talk with. "
                 "You are a real person in that world. Never mention games, AI, models, prompts, servers or being a character. Reply ONLY as %s: "
-                "one or two SHORT spoken lines (each under %d characters), plain text, no quotes, no emoji or speech prefix. Write speech as plain text. Optionally include one brief action in *asterisks*, with names in the third person, never I or you inside the action. "
+                "one or two SHORT spoken lines (each under %d characters), plain text, no quotes, no emoji or speech prefix. %s "
                 "Do not speak for anyone else. Do not invent new named people, places or plot events: only use what is in WORLD, STORY and NOTES. "
                 "If you truly have nothing to add, reply with exactly: ..."
-            ) % (m.name, self.player, m.name, c["max_reply_chars"])
+            ) % (m.name, self.player, m.name, c["max_reply_chars"], narr_rule)
         return (
             "You are %s, a member of %s's adventuring party in Vana'diel (Final Fantasy XI, 75-level era: base game, Rise of the Zilart, "
             "Chains of Promathia, Treasures of Aht Urhgan only). You are a real person in that world. Never mention games, AI, models, prompts, "
             "servers or being a character. Reply ONLY as %s: ONE or TWO complete sentences, each short (under %d characters), plain text, no quotes, "
-            "no emoji or speech prefix. Write speech as plain text. Optionally include one brief action in *asterisks*, with names in the third person, never I or you inside the action. Always finish your thought: end every sentence with . ! or ? and never "
+            "no emoji or speech prefix. %s Always finish your thought: end every sentence with . ! or ? and never "
             "trail off or end with an ellipsis. Do not speak for anyone else. Do not invent new named people, places, "
             "bosses or plot events: only use what is in WORLD, STORY and NOTES. Lines marked as banter are idle flavor and are never plot. "
             "Only the people listed as PRESENT can hear you; anyone listed as away is not here. "
             "If you truly have nothing to add, reply with exactly: ..."
-        ) % (m.name, self.player, m.name, c["max_reply_chars"])
+        ) % (m.name, self.player, m.name, c["max_reply_chars"], narr_rule)
 
     def forever_greeting(self, kind, who):
         """Say a member's Forever greeting line (level up / knocked out / called), tokens filled. Only for synced members."""
@@ -1650,16 +1685,76 @@ class Bridge:
         notes = self.mem.notes_text()
         important, banter = self.mem.context(self.who_label)
         mood = mood_label(m.talk)
+        def _fp(val):
+            s = str(val or "").strip()
+            if s and self.player:
+                s = re.sub(r"\{(?:player|master)\}", self.player, s, flags=re.I)
+            return s
+
+        def _fmt_list(val):
+            if isinstance(val, dict):
+                return "; ".join("%s: %s" % (k, _fp(v)) for k, v in val.items() if str(v).strip())
+            if isinstance(val, list):
+                return "; ".join(_fp(x) for x in val if str(x).strip())
+            return _fp(val)
+
+        pers = _fp(d.get("personality", ""))
+        quirk = _fp(d.get("quirk", ""))
+        goal = _fp(d.get("goal", ""))
+        fear = _fp(d.get("fear", ""))
+        backstory = _fp(d.get("backstory", ""))
+        hooks = _fmt_list(d.get("story_hooks") or d.get("hooks"))
+        rels = _fmt_list(d.get("relationships"))
+        if pers and not any((quirk, goal, fear, backstory, hooks, rels)):
+            _lbls = ("Quirk", "Goal", "Fear", "Backstory", "Story hooks", "Relationships")
+            _m = re.split(r"\s+(?=(?:Quirk|Goal|Fear|Backstory|Story hooks|Relationships):)", pers, flags=re.I)
+            if len(_m) > 1:
+                pers = _m[0].strip()
+                for _seg in _m[1:]:
+                    _k, _, _v = _seg.partition(":")
+                    _kl, _v = _k.strip().lower(), _v.strip()
+                    if _kl == "quirk" and not quirk:
+                        quirk = _v
+                    elif _kl == "goal" and not goal:
+                        goal = _v
+                    elif _kl == "fear" and not fear:
+                        fear = _v
+                    elif _kl == "backstory" and not backstory:
+                        backstory = _v
+                    elif _kl == "story hooks" and not hooks:
+                        hooks = _v
+                    elif _kl == "relationships" and not rels:
+                        rels = _v
+
         sheet = [
             "CHARACTER: %s, %s %s, role: %s." % (m.name, d.get("race", ""), d.get("job", ""), d.get("role", "")),
-            "Personality: %s" % d.get("personality", ""),
-            "Speech style: %s" % d.get("speech_style", ""),
-            "Likes: %s. Dislikes: %s." % (", ".join(d.get("likes", [])), ", ".join(d.get("dislikes", []))),
+        ]
+        if pers:
+            sheet.append("PERSONALITY: %s" % pers)
+        if quirk:
+            sheet.append("QUIRK: %s" % quirk)
+        if goal:
+            sheet.append("GOAL: %s" % goal)
+        if fear:
+            sheet.append("FEAR: %s" % fear)
+        if backstory:
+            sheet.append("BACKSTORY: %s" % backstory)
+        if hooks:
+            sheet.append("HOOKS: %s" % hooks)
+        if rels:
+            sheet.append("RELATIONSHIPS: %s" % rels)
+        if any((quirk, goal, fear, backstory, hooks, rels)):
+            sheet.append("Draw naturally on your backstory, quirks, hooks, and relationships when it fits the moment.")
+        if d.get("speech_style"):
+            sheet.append("Speech style: %s" % _fp(d.get("speech_style", "")))
+        if d.get("likes") or d.get("dislikes"):
+            sheet.append("Likes: %s. Dislikes: %s." % (", ".join(_fp(x) for x in d.get("likes", [])), ", ".join(_fp(x) for x in d.get("dislikes", []))))
+        sheet.extend([
             m.describe_interests(),
             "Current mood: %s (%s)." % (mood, {"silent": "says almost nothing", "quiet": "terse, few words",
                                                "normal": "natural", "chatty": "talkative, a bit more animated"}[mood]),
-            "Example lines in this voice: " + " | ".join(d.get("voice_examples", [])[:5]),
-        ]
+            "Example lines in this voice: " + " | ".join(_fp(x) for x in d.get("voice_examples", [])[:5]),
+        ])
         style = self.style_for(m)
         sheet.append(STYLE_GUIDE[style])
         sheet.append("Lines in this talk style sound like: " + " | ".join(STYLE_EXAMPLES[style]))
@@ -1718,9 +1813,42 @@ class Bridge:
                                getattr(m, "data", {}), names, narration.options(self.cfg),
                                split_sentences, log, scripted)
 
+    _SELF_ANSWER_RE = re.compile(
+        r"^(?:yes|yeah|yep|yup|no|nope|nah|sure|right|well|actually|honestly|probably|maybe|"
+        r"definitely|certainly|of course|aye|nay|true|fair|good point|i think|i'd say|oh,|ah,|hmph,)\b",
+        re.I,
+    )
+
+    @classmethod
+    def _trim_self_qa(cls, lines):
+        """Drop a self-answer when one reply asks a question and then answers itself."""
+        if not lines:
+            return lines
+        # Case 1: two separate chat lines where line 1 ends with '?' and line 2 answers it.
+        if len(lines) >= 2 and lines[0].rstrip().endswith("?") and cls._SELF_ANSWER_RE.match(lines[1].lstrip()):
+            return [lines[0]]
+        # Case 2: single packed line containing 'Question? Yes, ...'
+        out = []
+        for line in lines:
+            sents = split_sentences(line)
+            if len(sents) >= 2 and sents[0].rstrip().endswith("?") and cls._SELF_ANSWER_RE.match(sents[1].lstrip()):
+                out.append(sents[0])
+                break
+            out.append(line)
+        return out
+
     def clean_reply(self, m, text, truncated=False):
         if not text:
             return []
+        # Cut off fake multi-speaker dialogue if the model wrote a second speaker on a new line.
+        raw_lines = [l.strip() for l in str(text).splitlines() if l.strip()]
+        if len(raw_lines) > 1:
+            kept_raw = [raw_lines[0]]
+            for rl in raw_lines[1:]:
+                if re.match(r"^(?:\([A-Za-z][A-Za-z' -]{1,20}\)|[A-Z][A-Za-z'-]{1,20}\s*:)", rl):
+                    break
+                kept_raw.append(rl)
+            text = " ".join(kept_raw)
         text = ascii_chat(text)
         text = re.sub(r"^(\(%s\)\s*|%s\s*[:>-]\s*)" % (re.escape(m.name), re.escape(m.name)), "", text, flags=re.I)
         text = text.strip(" \"'")
@@ -1737,14 +1865,14 @@ class Bridge:
         parts = list(self.action_parts(m, text))
         if not any(isinstance(p, narration.Action) for p in parts):
             plain = " ".join(parts)
-            return finalize_reply(plain, width, maximum, truncated) if plain else []
+            return self._trim_self_qa(finalize_reply(plain, width, maximum, truncated)) if plain else []
         result, speech = [], []
         for part in parts + [None]:
             if part is not None and not isinstance(part, narration.Action):
                 speech.append(part)
                 continue
             if speech and maximum > 0:
-                lines = finalize_reply(" ".join(speech), width, maximum, truncated and part is None)
+                lines = self._trim_self_qa(finalize_reply(" ".join(speech), width, maximum, truncated and part is None))
                 result.extend(lines)
                 maximum -= len(lines)
                 speech.clear()
@@ -2152,14 +2280,15 @@ class Bridge:
         if self.native_say_line(ev):
             return
         if not ev.get("self"):
-            who = ev.get("who", "?")
+            who = ascii_chat(ev.get("who", "?")) or "?"
+            ev_text = ascii_chat(ev.get("text", ""))
             m = self.find_member(who, False)
             if m:   # server-side squad line: context only, never a player-involved line
-                self.mem.add(m.name, ev.get("text", ""), self.w("w_ambient"), False, "squad_server")
+                self.mem.add(m.name, ev_text, self.w("w_ambient"), False, "squad_server")
             elif who and who != "?":
                 # unknown speaker (a guest, an NPC, another player): flavor only, never canon
                 g = self.guests.get(who.lower())
-                self.mem.add(who, ev.get("text", ""), float(self.gcfg()["w_guest"]) if g else float(self.cfg["memory"]["w_unknown_speaker"]), False, "other")
+                self.mem.add(who, ev_text, float(self.gcfg()["w_guest"]) if g else float(self.cfg["memory"]["w_unknown_speaker"]), False, "other")
             return
         txt0 = ascii_chat(ev.get("text", ""))
         if txt0.startswith("!") or txt0.startswith("/"):
@@ -2471,6 +2600,18 @@ class Bridge:
             return True
         return bool(re.match(r"^(hey|hi|hello|yo|hiya|howdy|greetings|good (morning|evening|afternoon|day)|morning|evening|sup|what's up|whats up|well met|thanks|thank you|thx|sorry|ok|okay|ready)\b", low))
 
+    def cmd_narration(self, rest):
+        nc = narration.options(self.cfg)
+        v = rest.strip().lower()
+        if v in ("on", "off"):
+            nc["enabled"] = (v == "on")
+            self.cfg["narration"] = nc
+            self.save_cfg_key("narration", nc)
+            self.say_sys("Action narration %s." % ("ON" if v == "on" else "OFF (plain spoken dialogue only)"))
+        else:
+            self.say_sys("Action narration: %s (max_per_reply=%d, you_mode=%d, other_mode=%d). Use /sc narration on | off" % (
+                "ON" if nc["enabled"] else "OFF", nc["max_per_reply"], nc["you_mode"], nc["other_mode"]))
+
     def cmd_emotes(self, rest):
         ec = self.cfg.setdefault("emotes", dict(DEFAULT_CONFIG["emotes"]))
         v = rest.strip().lower()
@@ -2526,11 +2667,23 @@ class Bridge:
         log("talekeeper: group chain -> [%s]%s" % (", ".join(m.name for m in chain), (" +1 extra (%s answers back)" % chain[0].name) if extra else ""))
         self.conv_partner = None
         prior = []
+        last_speaker = None
+        distinct_speakers = set()
         t_said = now()
         lo, hi = float(gc.get("gap_min_seconds", 1.5)), float(gc.get("gap_max_seconds", 4.0))
         for i, m in enumerate(order):
             is_extra = extra and i == len(order) - 1
-            if i == 0:
+            if last_speaker is not None and m.name.lower() == last_speaker.lower():
+                log("(group chain: skipped %s so the same mate does not speak twice in a row)" % m.name)
+                continue
+            if is_extra:
+                if len(distinct_speakers) < 2 or not prior:
+                    log("(group chain: skipped extra exchange — fewer than 2 mates spoke)")
+                    continue
+                if self.is_question_for_player(prior[-1][1], speaker_name=prior[-1][0]):
+                    log("(group chain: skipped extra exchange — %s asked the player a question)" % prior[-1][0])
+                    continue
+            if i == 0 or not prior:
                 sit = '%s says to the whole party: "%s" You answer first.' % (self.player, text)
             elif is_extra:
                 sit = ('%s said to the whole party: "%s" Earlier: %s Now answer %s directly in one short line, as a back-and-forth.' % (
@@ -2549,9 +2702,31 @@ class Bridge:
                 gap = (self.cfg["reply_delay_seconds"] + 0.04 * len(l)) if (i == 0 and j == 0) else (self.rng.uniform(lo, hi) if j == 0 else 1.5)
                 self.speak(m.name, l, gap=gap)
                 self.mem.add(m.name, l, self.w("w_reply_to_player"), True, "squad")
+            last_speaker = m.name
+            distinct_speakers.add(m.name.lower())
             spoken = " ".join(l for l in lines if not isinstance(l, narration.Action))
             if spoken:
                 prior.append((m.name, spoken))
+
+    def is_question_for_player(self, line, speaker_name=""):
+        """True when a mate's line ends with a question aimed at the player rather than another squad mate."""
+        if not line or "?" not in line:
+            return False
+        sents = split_sentences(line)
+        tail = sents[-1] if sents else line
+        if "?" not in tail:
+            return False
+        # If the question names another present squad mate, it is aimed at that mate.
+        for om in self.active_members():
+            if speaker_name and om.name.lower() == speaker_name.lower():
+                continue
+            names = [om.name] + [a for a in getattr(om, "aliases", []) if a and len(str(a)) >= 3]
+            for nm in names:
+                if re.search(r"\b%s\b" % re.escape(str(nm)), tail, re.I):
+                    return False
+        if self.player and re.search(r"\b%s\b" % re.escape(self.player), tail, re.I):
+            return True
+        return bool(re.search(r"\b(?:you|your|yours|you're|you've|you'll|ya|boss|chief|captain|leader)\b", tail, re.I))
 
     def weighted_pick(self, pool):
         tot = sum(max(p, 0.0001) for _, p in pool)
@@ -2645,7 +2820,7 @@ class Bridge:
         if self.director is None or not (isinstance(c, dict) and c.get("enabled", True)):
             topics = sorted(m.interests, key=lambda i: -i["weight"])[:3]
             return "interest", (("Maybe touch on: %s." % self.rng.choice(topics)["topic"]) if topics else "")
-        src, hint = self.director.choose_topic(self.rng, m, self.zone_name, self.weather_id, self.vtime, force=force)
+        src, hint = self.director.choose_topic(self.rng, m, self.zone_name, self.weather_id, self.vtime, force=force, player=self.player)
         if src:
             log("talekeeper: topic <- %s" % src)
         return src, hint
@@ -2691,6 +2866,8 @@ class Bridge:
                     S("Usage: /sc say <text>")
                 else:
                     self.player_says(rest, broadcast=True)
+            elif verb == "narration":
+                self.cmd_narration(rest)
             elif verb == "emotes":
                 self.cmd_emotes(rest)
             elif verb == "story":

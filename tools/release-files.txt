@@ -13,6 +13,7 @@ docs/release-notes/v3.4.0.md
 docs/release-notes/v4.0.0.md
 docs/release-notes/v4.1.0.md
 docs/release-notes/v4.2.0.md
+docs/release-notes/v4.2.1.md
 install.bat
 installer/Common.ps1
 installer/install.ps1

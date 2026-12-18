@@ -577,18 +577,28 @@ class ForeverSync:
         p = raw.get("_personality") or {}
         if p.get("race") and not raw.get("race"):
             d["race"] = p["race"]
-        parts = []
         if p.get("personality"):
-            parts.append(as_text(p["personality"]))
-        for label, key in (("Quirk", "quirk"), ("Goal", "goal"), ("Fear", "fear"), ("Backstory", "backstory")):
-            if p.get(key):
-                parts.append("%s: %s" % (label, as_text(p[key])))
-        if p.get("hooks"):
-            parts.append("Story hooks: %s" % as_text(p["hooks"]))
-        if p.get("relationships"):
-            parts.append("Relationships: %s" % as_text(p["relationships"]))
-        if parts:
-            d["personality"] = " ".join(parts)
+            d["personality"] = as_text(p["personality"])
+        for key in ("quirk", "goal", "fear", "backstory"):
+            val = as_text(p.get(key))
+            if val:
+                d[key] = val
+            else:
+                d.pop(key, None)
+        hooks = as_lines(p.get("hooks"))
+        if hooks:
+            d["story_hooks"] = hooks
+        else:
+            d.pop("story_hooks", None)
+        rels_raw = p.get("relationships")
+        if isinstance(rels_raw, dict):
+            rels = ["%s: %s" % (k, as_text(v)) for k, v in rels_raw.items() if as_text(v)]
+        else:
+            rels = as_lines(rels_raw)
+        if rels:
+            d["relationships"] = rels
+        else:
+            d.pop("relationships", None)
         if p.get("voice"):
             d["speech_style"] = as_text(p["voice"])
         ex = as_lines(p.get("chat_examples"))

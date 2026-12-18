@@ -38,6 +38,7 @@ Local model. Nothing here is an account or a remote key.
 | `model` | `llama3.2:3b` | Kept on the small model on purpose. Forever's sidecar uses `gemma4:12b` (about 8 GB). This pack's linkshell, guest, and scene lines should not load a second large model. |
 | `keep_alive` | `30m` | How long Ollama keeps the model loaded. |
 | `num_predict` | `120` | Max tokens for one reply. 120 is enough for one or two sentences. |
+| `num_ctx` | `8192` | Context window size passed to Ollama so long backstories do not clip the character sheet. |
 | `temperature` | `0.8` | Higher is more varied. |
 | `timeout_seconds` | `60` | Give up on a request after this. |
 | `think` | `false` | Sent to Ollama. Leave false for thinking models such as qwen3, or the reply can come back empty. `<think>...</think>` blocks are stripped either way. |

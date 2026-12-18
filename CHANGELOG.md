@@ -1,5 +1,12 @@
 # SquadChatter changelog
 
+## Squad Chatter 4.2.1
+
+- **Narration toggle (`/sc narration on|off`)**: Turning `narration.enabled` off now restores the clean plain-speech prompt (no asterisks or action narration), and `/sc narration on|off` persists the setting to `config.json` immediately without a restart.
+- **Better backstories & character sheets**: Forever-synced mate sheets are now split into short, clearly labelled sections (`PERSONALITY`, `QUIRK`, `GOAL`, `FEAR`, `BACKSTORY`, `HOOKS`, `RELATIONSHIPS`), `{player}` placeholders are filled in everywhere, Ollama `num_ctx` defaults to `8192` so long backstories do not overflow the context window, and the Tale Keeper now samples a mate's own hooks, backstory, and relationships for idle/zone topics.
+- **No more self-answering**: Group chains never let the same mate speak twice in a row (even if a middle mate fails to reply), skip the extra back-and-forth when the last mate asked the player a question, and trim self-Q&A or stray second-speaker lines inside a single reply.
+- **Cleanups**: Stripped FFXI colour/control codes from incoming squad speaker names and lines, cleaned LLM boilerplate out of auto-recaps (`recap_auto.md`), and updated the starter `kade.json` example to `WAR/MNK` (warrior training toward paladin).
+
 ## Squad Chatter 4.2.0
 
 - On Windows, open **Updates → Check for updates** to see the next stable release and its notes. Close Forever, the game and servers before using **Install and restart**. Squad Chatter saves the bridge state, checks the download, then reopens. A launcher installation stays managed by Forever. Manual installs keep their files in place.
