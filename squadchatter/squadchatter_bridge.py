@@ -29,7 +29,7 @@ import traceback
 import urllib.error
 import urllib.request
 
-VERSION = "4.2.3"
+VERSION = "4.2.4"
 
 # --------------------------------------------------------------------------- paths
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -1071,6 +1071,11 @@ class Bridge:
         self.conv_partner = None    # v3.3: mate the player last talked to
         self.conv_partner_t = 0.0
         self.in_fight = False       # v3.3: last combat state from the addon
+        self.cs_active = False      # v4.2.4: player is inside a cutscene/event
+        self.cs_lines = []          # NPC dialogue captured during the current cutscene (chain)
+        self.cs_progress = []       # mission/quest/key-item updates seen during/around it
+        self.cs_token = 0           # bumped to cancel a pending post-cutscene banter
+        self.cs_last_fire = 0.0
         self.zone_name = ""
         self.zone_id = None
         self.enabled = True
@@ -1154,6 +1159,10 @@ class Bridge:
         squad_action = action and speaker and self.is_squad_speaker(speaker) is not None
         text = ascii_chat(text)[:230]
         if not text:
+            return
+        # v4.2.4: squad mates, guests, narration and linkshell stay completely quiet during a cutscene (system lines still print).
+        if getattr(self, "cs_active", False) and kind != "sys":
+            log("(cutscene: held quiet) %s: %s" % (speaker or kind, text))
             return
         if (kind in ("party", "emote") or squad_action) and self.presence_required():
             sm = self.is_squad_speaker(speaker)
@@ -2270,6 +2279,9 @@ class Bridge:
         elif t == "npcsay":
             who = (ev.get("who") or "").strip()
             txt = ascii_chat(ev.get("text", ""))
+            if txt and self.cs_active:
+                self.cs_lines.append(("%s: %s" % (who, txt)) if who else txt)
+                self.cs_lines = self.cs_lines[-20:]
             if txt:
                 g = self.guests.get(who.lower()) if who else None
                 self.mem.add(who or "NPC", txt, float(self.gcfg()["w_guest"]) if g else float(self.cfg["memory"]["w_unknown_speaker"]), False, "npc")
@@ -2336,8 +2348,31 @@ class Bridge:
         elif t == "qlog":
             if self.story_log is not None:
                 try:
-                    if self.story_log.ingest(int(ev.get("ptype", -1)), str(ev.get("hex", ""))):
-                        log("talekeeper: " + self.story_log.summary())
+                    sl = self.story_log
+                    before = (dict(sl.cur_m), {k: set(v) for k, v in sl.done_m.items()},
+                              {k: set(v) for k, v in sl.cur_q.items()}, {k: set(v) for k, v in sl.done_q.items()}, sl.seen)
+                    if sl.ingest(int(ev.get("ptype", -1)), str(ev.get("hex", ""))):
+                        log("talekeeper: " + sl.summary())
+                        if before[4]:
+                            notes = []
+                            for area, v in sl.cur_m.items():
+                                if before[0].get(area) != v:
+                                    nm = sl.mname(area, v)
+                                    notes.append("Mission accepted: %s" % nm if nm else "A new mission was accepted")
+                            for area in set(sl.done_m) | set(before[1]):
+                                for i in sorted(sl.done_m.get(area, set()) - before[1].get(area, set())):
+                                    nm = sl.mname(area, i)
+                                    notes.append("Mission completed: %s" % nm if nm else "A mission was completed")
+                            for area in set(sl.cur_q) | set(before[2]):
+                                for i in sorted(sl.cur_q.get(area, set()) - before[2].get(area, set())):
+                                    nm = sl.qname(area, i)
+                                    notes.append("Quest accepted: %s" % nm if nm else "A new quest was accepted")
+                            for area in set(sl.done_q) | set(before[3]):
+                                for i in sorted(sl.done_q.get(area, set()) - before[3].get(area, set())):
+                                    nm = sl.qname(area, i)
+                                    notes.append("Quest completed: %s" % nm if nm else "A quest was completed")
+                            for nline in notes:
+                                self.cs_note_progress(nline)
                 except Exception as e:
                     log("!! story log packet ignored (%s)" % e)
         elif t == "weather":
@@ -2346,6 +2381,10 @@ class Bridge:
                 self.vtime = int(ev.get("tp")) if ev.get("tp") is not None else self.vtime
             except (TypeError, ValueError):
                 pass
+        elif t == "cutscene":
+            self.on_cutscene(str(ev.get("state", "")))
+        elif t == "sysline":
+            self.cs_note_progress(ev.get("text", ""))
         elif t == "combat":
             self.in_fight = ev.get("state") != "idle"
             if self.ls:
@@ -2517,6 +2556,100 @@ class Bridge:
         if self.active_guests() and self.mode() != "script":
             self.guest_chime(text)
 
+
+    # ---- v4.2.4: post-cutscene & mission/quest progress banter
+    CS_DEFAULTS = {"enabled": True, "delay_min_seconds": 6.0, "delay_max_seconds": 9.0, "chance": 0.35,
+                   "mission_chance": 0.85, "cooldown_seconds": 100.0, "max_context_lines": 8, "max_context_chars": 700,
+                   "_help": "v4.2.4: after a cutscene ends (or a mission/quest/key item update happens outside one), one summoned squad mate may react after a short random delay. A new cutscene before it fires cancels it, so chained scenes get one reaction after the last one. chance = ordinary cutscenes, mission_chance = when a mission/quest/key item progressed. cooldown_seconds applies to ordinary cutscenes only."}
+
+    def cscfg(self):
+        c = dict(self.CS_DEFAULTS)
+        v = self.cfg.get("cutscene_banter")
+        if isinstance(v, dict):
+            c.update({k: x for k, x in v.items() if k in c})
+        return c
+
+    def cs_note_progress(self, text):
+        text = ascii_chat(str(text or "")).strip()
+        if not text:
+            return
+        if text not in self.cs_progress:
+            self.cs_progress.append(text)
+            self.cs_progress = self.cs_progress[-6:]
+        log("cutscene banter: progress noted: %s" % text[:120])
+        if not self.cs_active:
+            self.cs_arm("mission progress")
+
+    def on_cutscene(self, state):
+        if state == "start":
+            if not self.cs_active:
+                self.cs_active = True
+                self.cs_token += 1          # cancel any pending reaction (chained cutscenes)
+                log("cutscene: start")
+            return
+        if state == "end":
+            if self.cs_active:
+                self.cs_active = False
+                log("cutscene: end (%d NPC lines, %d progress notes)" % (len(self.cs_lines), len(self.cs_progress)))
+                self.cs_arm("cutscene end")
+
+    def cs_arm(self, why):
+        c = self.cscfg()
+        if not c.get("enabled", True):
+            self.cs_lines, self.cs_progress = [], []
+            return
+        self.cs_token += 1
+        tok = self.cs_token
+        lo, hi = float(c["delay_min_seconds"]), float(c["delay_max_seconds"])
+        if hi < lo:
+            lo, hi = hi, lo
+        delay = self.rng.uniform(lo, hi)
+        lines, prog = list(self.cs_lines), list(self.cs_progress)
+        self.cs_lines, self.cs_progress = [], []
+        log("cutscene banter: scheduled in %.1fs (%s)" % (delay, why))
+        self.schedule(delay, lambda: self.cs_fire(tok, lines, prog, why))
+
+    def cs_fire(self, tok, lines, prog, why):
+        if tok != self.cs_token or self.cs_active:
+            log("(cutscene banter: cancelled, another cutscene started)")
+            return
+        c = self.cscfg()
+        if not c.get("enabled", True) or not self.enabled:
+            return
+        if self.in_fight:
+            log("(cutscene banter: skipped, in combat)")
+            return
+        mates = [m for m in self.summoned_mates() if m.talk > 0 and not self.is_template(m)]
+        if not mates:
+            log("(cutscene banter: skipped, no summoned squad mate)")
+            return
+        mission = bool(prog)
+        if not mission and now() - self.cs_last_fire < float(c["cooldown_seconds"]):
+            log("(cutscene banter: skipped, cooldown)")
+            return
+        chance = float(c["mission_chance"] if mission else c["chance"])
+        if self.rng.random() >= chance:
+            log("(cutscene banter: skipped by chance %.2f)" % chance)
+            return
+        m = self.rng.choice(mates)
+        keep = lines[-int(c["max_context_lines"]):]
+        budget = int(c["max_context_chars"])
+        ctx = []
+        for ln in reversed(keep):
+            if sum(len(x) for x in ctx) + len(ln) > budget:
+                break
+            ctx.insert(0, ln)
+        zone = self.zone_name or "this area"
+        sit = "The cutscene you and %s just watched in %s has ended. " % (self.player, zone) if why == "cutscene end" else "Something just happened for %s in %s. " % (self.player, zone)
+        if prog:
+            sit += "Progress: " + "; ".join(prog[-3:]) + ". "
+        if ctx:
+            sit += "What was said in the scene: " + " / ".join(ctx) + " "
+        sit += ("React naturally in one or two short spoken sentences, as %s's party mate who was there and heard it. "
+                "Mention only what happened here; do not guess what comes next and do not use stock lines." % self.player)
+        self.cs_last_fire = now()
+        log("cutscene banter: %s reacts (%s)" % (m.name, "mission/quest progress" if mission else "cutscene"))
+        self.ai_reply(m, sit, self.w("w_reaction"), True, needs_speech=True)
 
     # ---- v3.3 emote reactions
     def ecfg(self):
@@ -2974,6 +3107,8 @@ class Bridge:
         secs = float(self.cfg["idle_chatter_seconds"])
         if secs <= 0 or mode == "script" or not self.enabled or now() < self.scene_end:
             return
+        if self.cs_active:
+            return          # v4.2.4: no idle chatter during a cutscene
         if self.ambient_deferred():
             return          # Forever's own AI chat is talking; Squad Chatter keeps replies and callouts only
         if now() - self.last_idle < secs or now() - self.last_player_t > 900:

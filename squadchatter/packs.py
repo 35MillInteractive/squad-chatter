@@ -10,7 +10,7 @@ import re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODES = ("auto", "on", "off")
-VERSION = "4.2.3"                 # this add-on's version, for a pack's "min_squadchatter"
+VERSION = "4.2.4"                 # this add-on's version, for a pack's "min_squadchatter"
 EXTERNAL_DIR = ("Ashita", "squadchatter-packs")     # packs other mods install (Altonis ships packs/altonis here)
 
 

@@ -1,5 +1,10 @@
 # SquadChatter changelog
 
+## v4.2.4 (2026-12-18)
+- **Post-cutscene banter:** detects cutscene start/end from the player's event status, remembers NPC dialogue and mission/quest/key item/rank/title updates, then after a short random delay (`delay_min_seconds` 6 to `delay_max_seconds` 9) one summoned squad mate may react using that context. A new cutscene cancels a pending reaction, so chained scenes get one reaction after the last. Config: `cutscene_banter` (`enabled`, `chance` 0.35, `mission_chance` 0.85, `cooldown_seconds` 100).
+- **Quiet during cutscenes:** squad, guest, narration and linkshell lines are not printed while a cutscene is running; NPC dialogue and progress lines are still captured.
+- **Quote-split fix:** an action that runs into quoted speech is split before the quote, so the action prints as narration and the quote prints as spoken dialogue without stray quotation marks.
+
 ## v4.2.3 (2026-12-18)
 - **Stop example-line parroting at the root:** prompts for party, guest and linkshell replies no longer include literal `voice_examples` or `STYLE_EXAMPLES` dialogue (the `voice_examples` field stays in character files for compatibility). The anti-parrot check now also catches partial copies: prefixes, substrings and high word overlap, so "Hmph. That one hits harder than it looks." is caught even when the example ends with "Good.".
 - **Direct answers to casual chat:** the prompt now tells mates to answer what the player actually said (greetings and casual questions) instead of drifting into dramatic talk about journeys or the road ahead.

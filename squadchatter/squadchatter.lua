@@ -14,7 +14,7 @@
 
 addon.name    = 'squadchatter';
 addon.author  = 'Eric Tapia / 35 Mill Interactive';
-addon.version = '4.2.3';
+addon.version = '4.2.4';
 addon.desc    = 'Extras pack for XI Forever 0.4.22 squad chat: linkshell, guests, scenes. Party lines stay with Forever when its squad chat is on.';
 addon.link    = '';
 
@@ -464,6 +464,13 @@ local function handle_text(e)
         send({ t = 'sc', name = scn });
         return;
     end
+    -- v4.2.4: system lines about mission/quest/key item/rank/title progress (for post-cutscene banter).
+    local low = msg:lower();
+    if low:find('key item', 1, true) or low:find('mission', 1, true) or low:find('quest', 1, true)
+       or low:match('rank %d') or low:find('rank increase', 1, true) or low:find('new title', 1, true)
+       or low:find('title:', 1, true) then
+        send({ t = 'sysline', text = msg });
+    end
 end
 
 ashita.events.register('text_in', 'squadchatter_text_in', function (e)
@@ -609,8 +616,29 @@ ashita.events.register('packet_in', 'squadchatter_packet_in', function (e)
     if (not sc.enabled) or e.injected then return; end
     if e.id == 0x0028 then pcall(handle_action, e);
     elseif e.id == 0x0056 then pcall(handle_qlog, e);
-    elseif e.id == 0x0057 then pcall(handle_weather, e); end
+    elseif e.id == 0x0057 then pcall(handle_weather, e);
+    elseif e.id == 0x0032 then
+        -- v4.2.4 fallback only if the entity status could not be read
+        if sc.status_readable == nil and not sc.in_cutscene then sc.in_cutscene = true; send({ t = 'cutscene', state = 'start', how = 'packet' }); end
+    end
 end);
+
+-- v4.2.4: cutscene start/end. Player entity status 4 = in an event/cutscene (same GetStatus used for combat).
+-- Also watch incoming event packets 0x032 (event start), 0x033 (event/menu string), 0x034 (event update) as a fallback.
+function poll_cutscene()
+    local st = nil;
+    pcall(function ()
+        local idx = AshitaCore:GetMemoryManager():GetParty():GetMemberTargetIndex(0);
+        st = AshitaCore:GetMemoryManager():GetEntity():GetStatus(idx);
+    end);
+    if st == nil then return; end
+    local inside = (st == 4);
+    if sc.status_readable == nil then sc.status_readable = true; end
+    if inside ~= (sc.in_cutscene or false) then
+        sc.in_cutscene = inside;
+        send({ t = 'cutscene', state = inside and 'start' or 'end', how = 'status' });
+    end
+end
 
 -- TP: report only when a party member crosses 1000 (up or down).  GetMemberTP is the party manager's TP reader.
 local function poll_tp()
@@ -770,7 +798,11 @@ ashita.events.register('d3d_present', 'squadchatter_present', function ()
     local n = 0;
     while n < MAX_PRINT_PER_TICK and #sc.pending_in > 0 do
         local item = table.remove(sc.pending_in, 1);
-        pcall(inject, item[1], item[2], item[3]);
+        if sc.in_cutscene and item[1] ~= 'sys' and item[1] ~= 'add_target_guest' and item[1] ~= 'track' and item[1] ~= 'hi' then
+            -- v4.2.4: drop squad/guest/linkshell/narration lines that arrive during a cutscene
+        else
+            pcall(inject, item[1], item[2], item[3]);
+        end
         n = n + 1;
     end
 
@@ -781,6 +813,10 @@ ashita.events.register('d3d_present', 'squadchatter_present', function ()
     if now - sc.last_combat_poll >= 1.0 then
         sc.last_combat_poll = now;
         pcall(poll_combat, now);
+    end
+    if now - (sc.last_cutscene_poll or 0) >= 0.25 then
+        sc.last_cutscene_poll = now;
+        pcall(poll_cutscene);
     end
 
     if now - sc.last_guest >= 1.0 then

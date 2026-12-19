@@ -37,6 +37,28 @@ THIRD_PERSON_BODY = re.compile(
 SPEECH_PRONOUNS = re.compile(r"\b(?:I|I'm|I've|I'll|I'd|my|me|we|we're|our|you|you're|you've|you'll|your)\b", re.I)
 
 
+QUOTE_OPEN = re.compile(r'\s*[,:;]?\s*["\u201c]\s*(?=[A-Za-z0-9])')
+
+
+def split_quoted_speech(block, speaker):
+    """'Kade nods, his eyes still scanning the crowd, "Yeah, ...' -> (action, speech). Returns None if no such quote."""
+    for m in QUOTE_OPEN.finditer(block):
+        pre = block[:m.start()].strip(" ,:;")
+        if len(pre.split()) < 2:
+            continue
+        if re.search(r"\b(?:say|says|said|saying|ask|asks|asked|asking|repl(?:y|ies|ied)|respond(?:s|ed)?|whisper(?:s|ed)?|add(?:s|ed)?|mutter(?:s|ed)?|answer(?:s|ed)?|call(?:s|ed)?|shout(?:s|ed)?|tell|tells|told)\s*[:,]?$", pre, re.I):
+            continue
+        first = pre.split()[0].strip(".,'").lower()
+        if not (speaker and first == str(speaker).lower()) and first not in ("i", "my"):
+            continue
+        speech = block[m.end():].strip()
+        speech = re.sub(r'["\u201d]\s*$', "", speech).strip()
+        if not speech:
+            continue
+        return pre, speech
+    return None
+
+
 class Action(str):
     """Keep compatibility with pacing, length limits and lists of reply lines."""
     def __new__(cls, text, kind):
@@ -223,6 +245,34 @@ def parts(text, speaker, player, sheet, names, settings, split_sentences, log, s
         marked = ix % 2 == 1 or scripted
         raw_block = block.strip(" *")
         if not raw_block:
+            continue
+        if (not marked and not scripted and settings["enabled"] and out and isinstance(out[-1], Action)
+                and raw_block[:1] in ('"', "\u201c")):
+            speech = raw_block[1:].strip()
+            speech = re.sub(r'["\u201d]\s*$', "", speech).strip()
+            if speech:
+                log("(split quoted speech after action) " + speech)
+                out.append(speech)
+                continue
+        quoted = split_quoted_speech(raw_block, speaker) if settings["enabled"] else None
+        if quoted and not scripted:
+            pre, speech = quoted
+            before = len(out)
+            for raw in split_sentences(pre):
+                line = render(raw, True)
+                if line and allowed:
+                    if line[-1] not in ".!?":
+                        line += "."
+                    if len(line) <= 230:
+                        log("(rewrote action before quote) " + raw + " -> " + line)
+                        mine = player and line.lower().startswith((player.lower() + " ", player.lower() + "'s "))
+                        out.append(Action(line, "act_you" if mine else "act_other"))
+            if len(out) > before:
+                allowed -= 1
+            elif pre:
+                pass
+            log("(split quoted speech) " + speech)
+            out.append(speech)
             continue
         # Catch trailing un-asterisked third-person narration fragments (e.g. "*Watches Cassidy*, a small smile on his face.")
         if not marked and _is_narration_fragment(raw_block, bool(out and isinstance(out[-1], Action))):

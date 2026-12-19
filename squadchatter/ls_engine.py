@@ -385,6 +385,8 @@ class Linkshell:
 
     # ------------------------------------------------------------ the tick (worker thread)
     def tick(self):
+        if getattr(self.b, "cs_active", False):
+            return          # v4.2.4: linkshell stays quiet during a cutscene
         t = self.clock()
         c = self.cfg()
         if not c["enabled"] or not self.b.enabled:

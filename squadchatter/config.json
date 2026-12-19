@@ -178,5 +178,15 @@
   "talekeeper": {
     "enabled": true,
     "player_story_share": 0.35
+  },
+  "cutscene_banter": {
+    "enabled": true,
+    "delay_min_seconds": 6.0,
+    "delay_max_seconds": 9.0,
+    "chance": 0.35,
+    "mission_chance": 0.85,
+    "cooldown_seconds": 100.0,
+    "max_context_lines": 8,
+    "max_context_chars": 700
   }
 }

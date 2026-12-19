@@ -16,6 +16,7 @@ docs/release-notes/v4.2.0.md
 docs/release-notes/v4.2.1.md
 docs/release-notes/v4.2.2.md
 docs/release-notes/v4.2.3.md
+docs/release-notes/v4.2.4.md
 install.bat
 installer/Common.ps1
 installer/install.ps1
