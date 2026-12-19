@@ -1,5 +1,10 @@
 {
-  "narration": {"enabled": true, "max_per_reply": 1, "you_mode": 7, "other_mode": 121},
+  "narration": {
+    "enabled": true,
+    "max_per_reply": 2,
+    "you_mode": 7,
+    "other_mode": 7
+  },
   "_help": "Edit this file with Notepad. Keys starting with _ are just notes. Restart the bridge (or type /sc reload in game) after editing. /sc mode and /sc chance also write here.",
   "mode": "mixed",
   "_mode": "ai = the local model drives dialogue and story beats | script = only your hand-written scenes in story\\scripts | mixed = scenes play when triggered, AI fills the gaps",
@@ -153,7 +158,7 @@
   "emotes": {
     "enabled": true,
     "reply_style": "both",
-    "cooldown_seconds": 8,
+    "cooldown_seconds": 3,
     "emote_line_chance": 60,
     "_help": "v3.3: squad mates react when you emote at them (/wave, /bow, /em ...). reply_style: text = a spoken reply, emote = a fake emote line like 'Kade waves back.', both = spoken reply plus sometimes the emote line. cooldown_seconds: per mate, stops spam. emote_line_chance: % chance of the extra emote line when reply_style is both."
   },

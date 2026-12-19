@@ -14,7 +14,7 @@
 
 addon.name    = 'squadchatter';
 addon.author  = 'Eric Tapia / 35 Mill Interactive';
-addon.version = '4.2.1';
+addon.version = '4.2.2';
 addon.desc    = 'Extras pack for XI Forever 0.4.22 squad chat: linkshell, guests, scenes. Party lines stay with Forever when its squad chat is on.';
 addon.link    = '';
 
@@ -254,6 +254,17 @@ end
 local function inject(kind, speaker, text)
     if kind == 'hi' then sc.hello_sent = false; sc.track_dirty = true; return; end   -- bridge (re)started: introduce ourselves again
     if kind == 'track' then sc.track_dirty = true; return; end                        -- bridge changed the guest list
+    if kind == 'add_target_guest' then
+        local tname, tidx, tok = current_target_info();
+        if tname == nil or #tname == 0 then
+            sys('Target an NPC or bot in game first, then click Add target as guest.');
+        elseif not tok then
+            sys('Cannot add "' .. tname .. '" as a guest (target an NPC or player/bot, not a monster or yourself).');
+        else
+            send({ t = 'cmd', line = 'guest add ' .. tname, who = player_name(), target = tname, target_idx = tidx, target_guest_ok = true });
+        end
+        return;
+    end
     local cm = AshitaCore:GetChatManager();
     if kind == 'party' then
         local line = '(' .. speaker .. ') ' .. text;
@@ -266,7 +277,7 @@ local function inject(kind, speaker, text)
     elseif kind == 'act_you' or kind == 'act_other' then
         local mode = tonumber(speaker);
         if not mode or mode < 1 or mode > 255 or mode % 1 ~= 0 then
-            mode = kind == 'act_you' and 7 or 121;
+            mode = 7;
         end
         remember_injected(text);
         cm:AddChatMessage(mode, false, text);
@@ -328,8 +339,8 @@ local function flush_out()
 end
 
 -- v3.3: name of whatever the player currently has targeted (nil if nothing).
-function current_target_name()
-    local name = nil;
+function current_target_info()
+    local name, tidx, guest_ok = nil, nil, false;
     pcall(function ()
         local tg = AshitaCore:GetMemoryManager():GetTarget();
         local slot = 0;
@@ -337,9 +348,21 @@ function current_target_name()
         local idx = tg:GetTargetIndex(slot);
         if idx ~= nil and idx > 0 then
             local ent = GetEntity(idx);
-            if ent ~= nil and ent.Name ~= nil and #tostring(ent.Name) > 0 then name = tostring(ent.Name); end
+            if ent ~= nil and ent.Name ~= nil and #tostring(ent.Name) > 0 then
+                name = tostring(ent.Name);
+                tidx = idx;
+                local pname = sc.player or player_name();
+                local flags = tonumber(ent.SpawnFlags) or 0;
+                local is_mob = (bit.band(flags, 0x10) ~= 0);
+                guest_ok = (not is_mob) and (pname == nil or name:lower() ~= pname:lower());
+            end
         end
     end);
+    return name, tidx, guest_ok;
+end
+
+function current_target_name()
+    local name = current_target_info();
     return name;
 end
 
@@ -394,19 +417,22 @@ local function handle_text(e)
 
     -- v3.3: emote lines. Only the player's own emotes matter; the bridge parses actor/verb/target from the text.
     if info ~= nil and info[1] == 'emote' then
-        local tname = current_target_name();
-        send({ t = 'emote', text = msg, mode = mid, targeted = (mid == 15), target = tname });
+        local tname, tidx, tok = current_target_info();
+        send({ t = 'emote', text = msg, mode = mid, targeted = (mid == 15), target = tname, target_idx = tidx, target_guest_ok = tok });
         return;
     end
 
     if info ~= nil then
         local ch, outgoing = info[1], info[2];
         local who, text = parse_chat(ch, outgoing, msg);
-        local target = nil;
+        local target, tidx, tok = nil, nil, nil;
         if ch == 'tell' and outgoing then target = who; who = pname; end
         if who == nil then who = outgoing and (pname or '?') or '?'; text = msg; end
         local is_self = outgoing or (pname ~= nil and who == pname);
-        send({ t = 'chat', ch = ch, who = who, self = is_self, target = target, text = text });
+        if ch == 'say' and is_self then
+            target, tidx, tok = current_target_info();
+        end
+        send({ t = 'chat', ch = ch, who = who, self = is_self, target = target, target_idx = tidx, target_guest_ok = tok, text = text });
         return;
     end
 
@@ -780,7 +806,7 @@ end);
 -- Commands:  /sc ...   (alias /squadchatter)
 ---------------------------------------------------------------------------
 local HELP = {
-    '/sc narration on|off      toggle *action* narration lines',
+    '/sc narration on|off | window party|log   toggle *action* narration & chat window',
     '/sc colors                preview action chat colours',
     '/sc say <text>            speak to the whole squad',
     '/sc who                   who is in the squad + talkativeness',
@@ -793,8 +819,9 @@ local HELP = {
     '/sc interest <name> <topic> <0-1> [kw1,kw2]',
     '/sc chance <0-100>        ambient chatter rate',
     '/sc ls <text>             talk in your linkshell  |  /sc ls recruit [name] [archetype] [style]  list kick set talk',
-    '/sc sc off|minimal|normal|full   skillchain callouts (text only)  |  /sc sc mute <name>  /sc sc test',
-    '/sc emotes on|off|test    squad reacts to your emotes (/wave, /bow, /em ...)',
+    '/sc sc off|minimal|normal|full | weapon <name> <type> | mute <name> | test',
+    '/sc emotes on|off|test    squad & guests react to your emotes (/wave, /bow, /em ...)',
+    '/sc guests | /sc guest add [name] | /sc guest drop <name>   NPC/bot guests (no name = target)',
     '/sc story  |  /sc story add <text>   show the story focus  |  add a line to your own story (canon)',
     '/sc enable|disable <name> /sc status /sc reload /sc on|off /sc debug',
 };
@@ -850,20 +877,11 @@ ashita.events.register('command', 'squadchatter_command', function (e)
     end
 
     -- Everything else is handled by the Python bridge.
-    local tname = nil;
-    if verb == 'ls' then    -- /sc ls recruit with no name uses your current target
-        pcall(function ()
-            local tg = AshitaCore:GetMemoryManager():GetTarget();
-            local slot = 0;
-            if tg:GetIsSubTargetActive() ~= 0 then slot = 1; end
-            local idx = tg:GetTargetIndex(slot);
-            if idx ~= nil and idx > 0 then
-                local ent = GetEntity(idx);
-                if ent ~= nil and ent.Name ~= nil and #tostring(ent.Name) > 0 then tname = tostring(ent.Name); end
-            end
-        end);
+    local tname, tidx, tok = nil, nil, nil;
+    if verb == 'ls' or verb == 'guest' then    -- /sc ls recruit or /sc guest add with no name uses your current target
+        tname, tidx, tok = current_target_info();
     end
-    send({ t = 'cmd', line = rest, who = player_name(), target = tname });
+    send({ t = 'cmd', line = rest, who = player_name(), target = tname, target_idx = tidx, target_guest_ok = tok });
 end);
 
 ---------------------------------------------------------------------------

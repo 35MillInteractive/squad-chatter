@@ -1,5 +1,12 @@
 # SquadChatter changelog
 
+## v4.2.2 (2026-12-18)
+- **Narration fixes:** accept any verb in `*I ...*` rewrites, auto-prepend speaker name on verb-first `*actions*`, bump default `max_per_reply` to 2, catch/merge un-asterisked third-person narration fragments, and retry with plain speech instead of falling back to "Hm?".
+- **Main-window narration:** switch default `narration.other_mode` from `121` to `7` (emote colour in main window) and add `/sc narration window party|log`.
+- **Stop example parroting:** mark `voice_examples` and `STYLE_EXAMPLES` as tone references only and reject/retry verbatim copies or recent repeats.
+- **Emotes & NPC/bot guests:** lower default emote cooldown to 3s, let emotes and `/say` engage & auto-add valid targeted NPCs/bots as guests, make `/sc guest add` use current `<t>` target when no name is given, list guest commands in `/sc help`, and add an **Add target as guest** button in the desktop app.
+- **Accurate skillchain weapons:** read equipped main weapons from Forever `.xisquad` + `item_weapon.sql`, auto-lock weapon type from observed combat weapon skills, stop blind job-guessed WS callouts, and add `/sc sc weapon <name> <weapon|auto>`.
+
 ## Squad Chatter 4.2.1
 
 - **Narration toggle (`/sc narration on|off`)**: Turning `narration.enabled` off now restores the clean plain-speech prompt (no asterisks or action narration), and `/sc narration on|off` persists the setting to `config.json` immediately without a restart.

@@ -153,3 +153,6 @@ An unknown `/sc` word returns `Unknown command '...'`. `/sc help lists them.`
 These are not chat commands. They are lines inside a scene file. Syntax: [SCENES.md](SCENES.md).
 
 `@wait`, `@note`, `@set_talkativeness`, `@mood`, `@add_interest`, `@set_interest_weight`, `@set_style`.
+
+- `/sc sc weapon <name> <weapon|auto>` — set or reset a squad mate's weapon type for skillchain callouts.
+- `/sc guest add [name]` — add a guest NPC/bot (with no name, adds your current `<t>` target).

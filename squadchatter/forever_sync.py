@@ -618,6 +618,12 @@ class ForeverSync:
                 greet[k] = ls
         if greet:
             d["greetings"] = greet
+        if raw.get("weapon"):
+            co = d.get("callouts") if isinstance(d.get("callouts"), dict) else {}
+            if not co.get("weapon_manual"):
+                co = dict(co)
+                co["weapon"] = raw["weapon"]
+                d["callouts"] = co
         d["source"] = "forever"
         d.setdefault("interests", [])
         d["_help"] = "Synced from XI Forever's Squad data (forever_sync): roster/jobs from the newest launcher squad backup, personality from squad-chat\\mates, greetings from squad-data. Your own extras (interests, style, callouts, nudges) are kept in squad\\overlay\\."
@@ -827,6 +833,39 @@ RACES = {1: "Hume", 2: "Hume", 3: "Elvaan", 4: "Elvaan", 5: "Tarutaru", 6: "Taru
 ROLES = {1: "tank", 2: "melee", 3: "mage", 4: "ranged", 5: "healer"}
 MATE_COLS = ["id", "charid", "slot", "name", "race", "face", "nation", "mjob", "sjob", "template"]
 JOB_COLS = ["squad_id", "job", "level", "exp"]
+EQUIP_COLS = ["squad_id", "job", "slot", "itemid"]
+WEAPON_SKILLS = {
+    1: "hand_to_hand", 2: "dagger", 3: "sword", 4: "great_sword",
+    5: "axe", 6: "great_axe", 7: "scythe", 8: "polearm",
+    9: "katana", 10: "great_katana", 11: "club", 12: "staff",
+    25: "archery", 26: "marksmanship", 27: "throwing",
+}
+_WEAPON_CACHE = {}
+
+
+def read_weapon_skills(root):
+    """Read itemid -> weapon skill from server/sql/item_weapon.sql (read-only, cached by mtime)."""
+    if not root:
+        return {}
+    path = os.path.join(root, "server", "sql", "item_weapon.sql")
+    try:
+        mt = os.path.getmtime(path)
+    except OSError:
+        return {}
+    cached = _WEAPON_CACHE.get(path)
+    if cached and cached[0] == mt:
+        return cached[1]
+    out = {}
+    try:
+        with open(path, "r", encoding="utf-8", errors="ignore") as f:
+            for m in re.finditer(r"\((\d+)\s*,\s*'[^']*'\s*,\s*(\d+)\s*,", f.read()):
+                sk = WEAPON_SKILLS.get(int(m.group(2)))
+                if sk:
+                    out[int(m.group(1))] = sk
+    except OSError:
+        return {}
+    _WEAPON_CACHE[path] = (mt, out)
+    return out
 
 REAL_DEFAULTS = {
     "character": "auto",          # which character's squad backup to use; auto = the most recently written backup folder
@@ -998,6 +1037,8 @@ def read_real(root, cfg):
             sq = b.get("squad") if isinstance(b.get("squad"), dict) else {}
             mates = _rows(sq.get("squad_mate"), MATE_COLS)
             jobs = _rows(sq.get("squad_job"), JOB_COLS)
+            equips = _rows(sq.get("squad_equip"), EQUIP_COLS)
+            wskills = read_weapon_skills(root) if equips else {}
             vars_ = b.get("vars") if isinstance(b.get("vars"), (dict, list)) else {}
             for mt in mates:
                 nm = str(mt.get("name") or "").strip()
@@ -1040,9 +1081,19 @@ def read_real(root, cfg):
                     race = RACES.get(int(mt.get("race")))
                 except (TypeError, ValueError):
                     race = None
+                weapon = None
+                if equips and wskills:
+                    for eq in equips:
+                        try:
+                            if str(eq.get("squad_id")) == str(sid) and int(eq.get("job") or 0) == mj and int(eq.get("slot") if eq.get("slot") is not None else -1) == 0:
+                                weapon = wskills.get(int(eq.get("itemid") or 0))
+                                if weapon:
+                                    break
+                        except (TypeError, ValueError):
+                            pass
                 roster.append({"name": nm, "slot": mt.get("slot"), "race": race, "face": mt.get("face"),
                                "main_job": JOBS.get(mj), "main_level": lv.get(mj), "sub_job": JOBS.get(sj) if sj else None,
-                               "sub_level": lv.get(sj) if sj else None, "role": role})
+                               "sub_level": lv.get(sj) if sj else None, "role": role, "weapon": weapon})
     names = []
     for r in roster:
         names.append(r["name"])

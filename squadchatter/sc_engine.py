@@ -27,6 +27,27 @@ JOB_WEAPON_GUESS = {
     "DNC": "dagger",
 }
 CASTER_JOBS = ("BLM", "RDM", "WHM", "SCH", "SMN", "BLU", "BRD", "NIN", "DRK", "GEO")
+WEAPON_ALIASES = {
+    "h2h": "hand_to_hand", "hth": "hand_to_hand", "handtohand": "hand_to_hand", "hand_to_hand": "hand_to_hand", "fists": "hand_to_hand",
+    "dagger": "dagger", "knife": "dagger",
+    "sword": "sword",
+    "gs": "great_sword", "gsword": "great_sword", "greatsword": "great_sword", "great_sword": "great_sword",
+    "axe": "axe",
+    "ga": "great_axe", "gaxe": "great_axe", "greataxe": "great_axe", "great_axe": "great_axe",
+    "scythe": "scythe",
+    "polearm": "polearm", "lance": "polearm", "spear": "polearm",
+    "katana": "katana",
+    "gk": "great_katana", "gkatana": "great_katana", "greatkatana": "great_katana", "great_katana": "great_katana",
+    "club": "club", "mace": "club", "hammer": "club",
+    "staff": "staff",
+    "archery": "archery", "bow": "archery",
+    "marksmanship": "marksmanship", "gun": "marksmanship", "crossbow": "marksmanship", "xbow": "marksmanship",
+    "throwing": "throwing",
+}
+
+
+def normalize_weapon(w):
+    return WEAPON_ALIASES.get(norm(w))
 
 
 def norm(s):
@@ -263,6 +284,7 @@ class Engine:
         self.tp = {}                    # lower name -> last known TP
         self.tp_announced = {}          # lower name -> True while a "TP ready" was said for this rise
         self.observed = collections.defaultdict(set)   # lower name -> WS ids seen used
+        self.observed_weapon = dict(bridge.state.get("sc_observed_weapons") or {})   # lower name -> weapon skill
         for i in (bridge.state.get("sc_player_ws") or []):
             self.observed[bridge.player.lower()].add(int(i))
         self.last_global = 0.0
@@ -325,9 +347,19 @@ class Engine:
         except (TypeError, ValueError):
             return 75
 
-    def pool(self, name):
-        """Likely weapon skills for a character: explicit sheet list, then ones we saw them use, then a guess from
-        job + weapon type (flagged by 'guess')."""
+    def confirmed_weapon(self, name):
+        """Return confirmed weapon type (explicit sheet/Forever/command weapon or observed in combat), else None."""
+        low = name.lower()
+        m = self.b.find_member(name, True) if low != self.b.player.lower() else None
+        if m is not None:
+            w = self.mco(m).get("weapon")
+            if w:
+                return normalize_weapon(w) or str(w).lower()
+        return self.observed_weapon.get(low)
+
+    def pool(self, name, allow_guess=True):
+        """Likely weapon skills for a character: explicit sheet list, observed combat WSs, confirmed weapon,
+        or (when allow_guess=True) a fallback guess from main job."""
         low = name.lower()
         out, seen = [], set()
 
@@ -336,31 +368,39 @@ class Engine:
                 seen.add(w["id"])
                 out.append(w)
         m = None
+        explicit = False
         if low == self.b.player.lower():
             for n in self.ccfg().get("player_ws") or []:
-                add(self.data.find(n))
+                w = self.data.find(n)
+                if w:
+                    add(w)
+                    explicit = True
         else:
             m = self.b.find_member(name, True)
             if m:
                 for n in self.mco(m).get("ws") or []:
-                    add(self.data.find(n))
+                    w = self.data.find(n)
+                    if w:
+                        add(w)
+                        explicit = True
         for i in sorted(self.observed.get(low, ())):
             add(self.data.by_id.get(i))
-        if out:
+        if explicit or (out and not self.confirmed_weapon(name)):
             return out
-        # guess
         job = ""
-        weapon = None
+        weapon = self.confirmed_weapon(name)
         lvl = int(self.b.player_level or 75)
         if m is not None:
             job = self.main_job(m)
-            weapon = self.mco(m).get("weapon") or JOB_WEAPON_GUESS.get(job)
             lvl = self.member_level(m)
+            if not weapon and allow_guess:
+                weapon = JOB_WEAPON_GUESS.get(job)
         else:
             job = str(getattr(self.b, "player_job", "") or "").split("/")[0].upper()
-            weapon = JOB_WEAPON_GUESS.get(job)
+            if not weapon and allow_guess:
+                weapon = JOB_WEAPON_GUESS.get(job)
         if not weapon:
-            return []
+            return out
         est = lvl * 3.2
         for w in self.data.ws:
             if w["skill"] == weapon and w["era"] == "75" and w.get("category", "normal") == "normal" and (w["skill_req"] or 0) <= est and w["sc"]:
@@ -545,10 +585,14 @@ class Engine:
         t = self.clock()
         low = actor.lower()
         if ws:
-            if wsid and ws["id"] not in self.observed[low]:
+            if ws.get("id") and ws["id"] not in self.observed[low]:
                 self.observed[low].add(ws["id"])
                 if kind == "player":
                     self.b.state["sc_player_ws"] = sorted(self.observed[low])
+            if ws.get("skill"):
+                self.observed_weapon[low] = ws["skill"]
+                if isinstance(self.b.state, dict):
+                    self.b.state.setdefault("sc_observed_weapons", {})[low] = ws["skill"]
         self.tp[low] = 0
         self.tp_announced[low] = False
         if kind == "member" and hasattr(self.b, "forever_greeting"):
@@ -660,7 +704,7 @@ class Engine:
         if not self.allowed_kind("tp_ready"):
             return
         c = self.ccfg()
-        pool = self.pool(m.name)
+        pool = self.pool(m.name, allow_guess=False)
         kind, kw = "tp_ready", {}
         if pool:
             best = None
@@ -679,7 +723,7 @@ class Engine:
                     for n in others:
                         if self.tp_known_ready(n) is False and n.lower() != self.b.player.lower():
                             continue
-                        for pw in self.pool(n):
+                        for pw in self.pool(n, allow_guess=False):
                             r = self.data.form(w["sc"], pw["sc"])
                             if r and (cand is None or self.data.tier(r) > self.data.tier(cand[3])):
                                 cand = (w, n, pw, r)

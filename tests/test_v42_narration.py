@@ -74,10 +74,12 @@ class NamedReplies(unittest.TestCase):
         for s in ["I look forward to that.", "I take care of my friends.", "Take care.", "I think so. Ready?", "You're doing fine.", "You look great.", "Hello.", "The gate is open!", "Can we stop here?", "I'm here."]:
             self.assertEqual(self.reply(s),bridge.finalize_reply(s,146,2),s)
     def test_settings(self):
+        self.assertEqual(self.reply("*Lio smiles.* *Lio nods.* Wait."),['Lio smiles.','Lio nods.','Wait.'])
+        self.b.cfg['narration']['max_per_reply']=1
         self.assertEqual(self.reply("*Lio smiles.* *Lio nods.* Wait."),['Lio smiles.','Wait.'])
         self.b.cfg['narration']['max_per_reply']=2
         self.assertEqual(self.reply("*Lio smiles.* *You nod.*"),['Lio smiles.','Rin nods.'])
-        for s in ["*He shakes his head.*","She smiles.","*They grin.*","*looks down*","*You*","*My*"]:
+        for s in ["*He shakes his head.*","She smiles.","*They grin.*","*You*","*My*"]:
             self.assertEqual(self.reply(s),[],s)
         self.assertIn('dropped',str(bridge.log.call_args))
         self.b.cfg['narration']['enabled']=False
@@ -95,7 +97,7 @@ class NamedReplies(unittest.TestCase):
         scripts.mkdir(parents=True)
         (scripts/'test.txt').write_text('== Camp ==\nnarrate: Day breaks.\nact: Rin nods.\nact: Lio smiles.\nact: He nods.\nLio: Hello.\n')
         self.b.play_scene(bridge.parse_scripts()['camp'])
-        self.assertEqual(self.sent(),[('narr','','Day breaks.'),('act_you','7','Rin nods.'),('act_other','121','Lio smiles.'),('party','Lio','Hello.')])
+        self.assertEqual(self.sent(),[('narr','','Day breaks.'),('act_you','7','Rin nods.'),('act_other','7','Lio smiles.'),('party','Lio','Hello.')])
     def test_lua(self):
         from lupa.luajit21 import LuaRuntime
         lua=LuaRuntime(unpack_returned_tuples=True)

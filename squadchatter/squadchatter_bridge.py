@@ -29,7 +29,7 @@ import traceback
 import urllib.error
 import urllib.request
 
-VERSION = "4.2.1"
+VERSION = "4.2.2"
 
 # --------------------------------------------------------------------------- paths
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -88,7 +88,7 @@ DEFAULT_CONFIG = {
                     "_help": "v3.4: when you speak to the whole group (y'all, guys, everyone, team, party, squad, folks, you two ...) the Tale Keeper plans who answers and in what order; each later mate sees the earlier replies. max_extra_exchanges: at most this many extra back-and-forth lines (0 = none). In battle the chain is at most 2."},
     "talekeeper": {"enabled": True, "player_story_share": 0.35,
                    "_help": "v3.4: the Tale Keeper picks every ambient topic from one prioritized blend: your own written story (story\\player_story.md, notes.md, /sc story add, current scene beats) first and never contradicted, then your current mission/quest, then the zone, then personal interests. player_story_share = share of ambient topics that come from your own story when you have written some (the rest splits zone 50 / mission 30 / interests 20)."},
-    "emotes": {"enabled": True, "reply_style": "both", "cooldown_seconds": 8, "emote_line_chance": 60,
+    "emotes": {"enabled": True, "reply_style": "both", "cooldown_seconds": 3, "emote_line_chance": 60,
                "_help": "v3.3: squad mates react when you emote at them (/wave, /bow, /em ...). reply_style: text = a spoken reply, emote = a fake emote line like 'Kade waves back.', both = spoken reply plus sometimes the emote line. cooldown_seconds: per mate, stops spam. emote_line_chance: % chance of the extra emote line when reply_style is both."},
     "implicit_address": {"enabled": True, "followup_seconds": 45, "group_second_reply_chance": 40,
                          "_help": "v3.3: with exactly one summoned squad mate, a party line without a name is treated as said to that mate and always gets a reply. followup_seconds: a line without a name soon after you talked to a mate goes to that mate. With 2+ mates, a greeting/question/'everyone' line gets 1-2 replies."},
@@ -1066,7 +1066,8 @@ class Bridge:
         self.vtime = None
         self.director = None
         self.story_log = None
-        self.emote_last = {}        # v3.3: mate name -> last emote reaction time
+        self.emote_last = {}
+        self.emote_last_text = {}        # v3.3: mate name -> last emote reaction time
         self.conv_partner = None    # v3.3: mate the player last talked to
         self.conv_partner_t = 0.0
         self.in_fight = False       # v3.3: last combat state from the addon
@@ -1336,7 +1337,7 @@ class Bridge:
             return []
         return [g for g in self.guests.values() if g.enabled]
 
-    def add_guest(self, name, how="talk", idx=None, manual=False, quiet=False):
+    def add_guest(self, name, how="talk", idx=None, manual=False, quiet=False, greet=True):
         name = ascii_chat(name).strip()
         if not name or not self.gcfg()["enabled"] or self.is_known_name(name):
             return None
@@ -1365,7 +1366,7 @@ class Bridge:
         if not quiet:
             self.mem.add("EVENT", "%s talked with %s." % (self.player, name) if how != "manual" else "%s is nearby." % name,
                          float(self.gcfg()["w_guest_with_player"]), False, "guest")
-        if self.gcfg()["greet_on_join"] and self.mode() != "script" and g.talk > 0 and (g.special or how == "manual" or self.rng.random() < 0.5):
+        if greet and self.gcfg()["greet_on_join"] and self.mode() != "script" and g.talk > 0 and (g.special or how == "manual" or self.rng.random() < 0.5):
             self.guest_say(g, "%s just came to talk to you. Greet %s briefly." % (self.player, self.player), player_involved=True)
         return g
 
@@ -1753,11 +1754,11 @@ class Bridge:
             m.describe_interests(),
             "Current mood: %s (%s)." % (mood, {"silent": "says almost nothing", "quiet": "terse, few words",
                                                "normal": "natural", "chatty": "talkative, a bit more animated"}[mood]),
-            "Example lines in this voice: " + " | ".join(_fp(x) for x in d.get("voice_examples", [])[:5]),
+            "Voice tone reference ONLY (never copy or repeat these lines verbatim): " + " | ".join(_fp(x) for x in d.get("voice_examples", [])[:5]),
         ])
         style = self.style_for(m)
         sheet.append(STYLE_GUIDE[style])
-        sheet.append("Lines in this talk style sound like: " + " | ".join(STYLE_EXAMPLES[style]))
+        sheet.append("Talk style reference ONLY (never copy or repeat these lines verbatim): " + " | ".join(STYLE_EXAMPLES[style]))
         presence = self.presence_block(m)
         canon = self.director.canon_block() if self.director else ""
         system = self.era_rules(m) + "\n\n" + "\n".join(x for x in sheet if x.strip()) + \
@@ -1880,28 +1881,85 @@ class Bridge:
                 result.append(part)
         return result
 
+    @staticmethod
+    def _norm_parrot(text):
+        return re.sub(r"[^a-z0-9]+", " ", str(text or "").lower()).strip()
+
+    def _is_parroted_reply(self, m, lines):
+        """Return 'example' if verbatim-copying voice/style examples, 'repeat' if repeating a recent line, else None."""
+        if not lines:
+            return None
+        spoken = [l for l in lines if not isinstance(l, narration.Action)]
+        if not spoken:
+            return None
+        examples = set()
+        for ex in (m.data.get("voice_examples") or []):
+            s = str(ex).replace("{player}", self.player or "")
+            n = self._norm_parrot(s)
+            if len(n) >= 8:
+                examples.add(n)
+        for exs in STYLE_EXAMPLES.values():
+            for ex in exs:
+                n = self._norm_parrot(ex)
+                if len(n) >= 8:
+                    examples.add(n)
+        for l in spoken:
+            n = self._norm_parrot(l)
+            if len(n) >= 8 and n in examples:
+                return "example"
+        repeats = set()
+        entries = getattr(getattr(self, "mem", None), "entries", None) or []
+        recent = 0
+        for e in reversed(entries):
+            ewho = e.get("who", "") if isinstance(e, dict) else getattr(e, "who", "")
+            ekind = e.get("kind", "") if isinstance(e, dict) else getattr(e, "kind", "")
+            etext = e.get("text", "") if isinstance(e, dict) else getattr(e, "text", "")
+            if str(ewho).lower() == m.name.lower() and ekind in ("squad", "guest"):
+                n = self._norm_parrot(etext)
+                if len(n) >= 8:
+                    repeats.add(n)
+                recent += 1
+                if recent >= 4:
+                    break
+        for l in spoken:
+            n = self._norm_parrot(l)
+            if len(n) >= 8 and n in repeats:
+                return "repeat"
+        return None
+
     def gen_lines(self, m, situation, topics=False):
-        """Ask the model once; if it ran out of tokens or addressed an absent mate, ask once more (v3.4)."""
+        """Ask the model once; retry once on absent mate, truncation, empty post-filter, or verbatim parroting."""
         msgs = self.build_messages(m, situation, topics)
         raw = self.llm.chat(msgs)
         trunc = self.llm.was_truncated()
         self._tl.absent_hit = []
         lines = self.clean_reply(m, raw, trunc)
         hit = list(getattr(self._tl, "absent_hit", []) or [])
-        if hit or (not lines and trunc and raw):
+        parroted = self._is_parroted_reply(m, lines)
+        if parroted:
+            log("(rejected verbatim example/repeat for %s) %s" % (m.name, " / ".join(lines)))
+        empty_after_filter = bool(raw and not lines)
+        if hit or parroted or empty_after_filter:
             extra = ""
             npred = None
             if hit:
                 extra += " Reminder: %s is NOT here right now. Do not speak to them or treat them as present." % " and ".join(sorted(set(hit)))
-            if not lines and trunc:
+            if parroted:
+                extra += " Do NOT repeat example lines or anything you already said. Answer the player's actual message in fresh words."
+            if empty_after_filter and trunc:
                 extra += " Answer in ONE short complete sentence."
                 npred = int(self.cfg["ollama"]["num_predict"]) * 2
+            elif empty_after_filter:
+                extra += " Reply with ONE short plain spoken sentence in character, without *actions*."
             msgs2 = self.build_messages(m, situation + extra, topics)
             raw2 = self.llm.chat(msgs2, num_predict=npred)
             trunc2 = self.llm.was_truncated()
             self._tl.absent_hit = []
             lines2 = self.clean_reply(m, raw2, trunc2)
-            lines = lines2 or lines
+            if parroted == "example":
+                lines = lines2 if (lines2 and self._is_parroted_reply(m, lines2) != "example") else None
+            else:
+                lines = lines2 or lines
         return lines or None
 
     def native_answered_since(self, t):
@@ -2338,6 +2396,8 @@ class Bridge:
                         gts.append(g)
             elif target and not gts:
                 g = self.guests.get(str(target).lower())
+                if g is None and ch == "say" and ev.get("target_guest_ok") and self.mate_by_name(target) is None:
+                    g = self.add_guest(target, how="say", idx=ev.get("target_idx"), quiet=True, greet=False)
                 if g:
                     gts = [g]
             if gts:
@@ -2490,46 +2550,101 @@ class Bridge:
             return
         verb, tgt_text, custom = parsed
         summoned = self.summoned_mates()
-        if not summoned:
-            log("(emote: no summoned squad mate) %s" % text)
-            return
-        target, why = None, ""
+        target, guest_target, why = None, None, ""
+        ct = ev.get("target")
+        ct_ok = bool(ev.get("target_guest_ok"))
+        ct_idx = ev.get("target_idx")
         if tgt_text:
             target = self.mate_by_name(tgt_text, summoned)
-            if target is None:
-                log("(emote aimed at %s, not a summoned squad mate) %s" % (tgt_text, text))
-                return
-            why = "named in text"
+            if target is not None:
+                why = "named in text"
+            else:
+                guest_target = self.guests.get(tgt_text.lower())
+                if guest_target is None and self.mate_by_name(tgt_text) is None:
+                    if ct and ct.lower() == tgt_text.lower() and ct_ok:
+                        guest_target = self.add_guest(tgt_text, how="emote", idx=ct_idx, quiet=True, greet=False)
+                if guest_target is not None:
+                    why = "guest named in text"
+                elif self.mate_by_name(tgt_text) is not None:
+                    log("(emote aimed at %s, squad mate not summoned) %s" % (tgt_text, text))
+                    return
+                else:
+                    log("(emote aimed at %s, not a summoned squad mate or guest) %s" % (tgt_text, text))
+                    return
         else:
-            ct = ev.get("target")
             if ct and self.norm_party_name(ct) != self.norm_party_name(self.player):
                 target = self.mate_by_name(ct, summoned)
-                if target is None and self.mate_by_name(ct) is not None:
+                if target is not None:
+                    why = "current target"
+                elif self.mate_by_name(ct) is not None:
                     log("(emote target %s is a squad mate but not summoned)" % ct)
                     return
-                why = "current target"
-            if target is None:
+                else:
+                    guest_target = self.guests.get(ct.lower())
+                    if guest_target is None and ct_ok:
+                        guest_target = self.add_guest(ct, how="emote", idx=ct_idx, quiet=True, greet=False)
+                    if guest_target is not None:
+                        why = "current target guest"
+            if target is None and guest_target is None:
+                if not summoned:
+                    log("(emote: no summoned squad mate) %s" % text)
+                    return
                 if len(summoned) == 1:
                     target, why = summoned[0], "only summoned mate"
                 else:
                     pool = [(m, max(m.talk, 1)) for m in summoned]
                     target, why = self.weighted_pick(pool), "party-wide"
-        if self.is_template(target) or not self.is_present(target):
-            return
-        cd = float(ec.get("cooldown_seconds", 8))
-        if now() - self.emote_last.get(target.name, 0) < cd and not ev.get("test"):
-            log("(emote cooldown: %s) %s" % (target.name, text))
-            return
-        self.emote_last[target.name] = now()
-        self.touch_player()
-        self.mem.add(self.player, text, self.w("w_player_spoke"), True, "player_emote")
-        log("emote: %s -> %s (%s, %s)" % (text, target.name, verb, why))
-        self.conv_partner, self.conv_partner_t = target, now()
+
         info = EMOTES.get(verb, EMOTES["custom"])
         fighting = bool(self.in_fight)
         style = str(ec.get("reply_style", "both")).lower()
         if style not in ("text", "emote", "both"):
             style = "both"
+        cd = float(ec.get("cooldown_seconds", 3))
+
+        if guest_target is not None:
+            g = guest_target
+            prev_t = self.emote_last.get(g.name, 0)
+            prev_txt = self.emote_last_text.get(g.name, "")
+            eff_cd = min(cd, 1.5) if (text.lower() != prev_txt and prev_txt) else cd
+            if now() - prev_t < eff_cd and not ev.get("test"):
+                log("(emote cooldown: %s) %s" % (g.name, text))
+                return
+            self.emote_last[g.name] = now()
+            self.emote_last_text[g.name] = text.lower()
+            self.touch_player()
+            self.mem.add(self.player, text, self.w("w_player_spoke"), True, "player_emote")
+            log("emote (guest): %s -> %s (%s, %s)" % (text, g.name, verb, why))
+            spoke = False
+            if style in ("text", "both") and not fighting and self.ai_allowed():
+                if custom:
+                    situation = '[%s] (%s does this custom emote at you.) React naturally in one short line in character.' % (text, self.player)
+                else:
+                    situation = '[%s %s at you] %s. Reply with one short line in character.' % (self.player, info["does"], info["tone"])
+                lines = self.guest_say(g, situation, player_involved=True)
+                spoke = bool(lines)
+            want_emote = style == "emote" or (style == "both" and not fighting and self.rng.random() * 100 < float(ec.get("emote_line_chance", 60)))
+            if want_emote:
+                el = "%s %s" % (g.name, info["back"])
+                self.schedule(0.6 if spoke else self.cfg["reply_delay_seconds"], lambda el=el, nm=g.name: self.raw_emit("emote", nm, el))
+                self.mem.add(g.name, el, self.w("w_ambient"), True, "guest_emote")
+            return
+
+        if self.is_template(target) or not self.is_present(target):
+            return
+        prev_t = self.emote_last.get(target.name, 0)
+        prev_txt = self.emote_last_text.get(target.name, "")
+        directed_hit = why in ("named in text", "current target", "only summoned mate")
+        eff_cd = min(cd, 1.5) if (directed_hit and prev_txt and text.lower() != prev_txt) else cd
+        if now() - prev_t < eff_cd and not ev.get("test"):
+            log("(emote cooldown: %s) %s" % (target.name, text))
+            return
+        self.emote_last[target.name] = now()
+        self.emote_last_text[target.name] = text.lower()
+        self.touch_player()
+        self.mem.add(self.player, text, self.w("w_player_spoke"), True, "player_emote")
+        log("emote: %s -> %s (%s, %s)" % (text, target.name, verb, why))
+        self.conv_partner, self.conv_partner_t = target, now()
         canned = self.emote_canned(target, verb)
         lines = None
         if style in ("text", "both") and not fighting and self.ai_allowed():
@@ -2602,15 +2717,23 @@ class Bridge:
 
     def cmd_narration(self, rest):
         nc = narration.options(self.cfg)
-        v = rest.strip().lower()
+        parts = rest.strip().lower().split()
+        v = parts[0] if parts else ""
         if v in ("on", "off"):
             nc["enabled"] = (v == "on")
             self.cfg["narration"] = nc
             self.save_cfg_key("narration", nc)
             self.say_sys("Action narration %s." % ("ON" if v == "on" else "OFF (plain spoken dialogue only)"))
+        elif (v == "window" and len(parts) >= 2 and parts[1] in ("party", "log")) or v in ("party", "log"):
+            win = parts[1] if v == "window" else v
+            nc["other_mode"] = 7 if win == "party" else 121
+            self.cfg["narration"] = nc
+            self.save_cfg_key("narration", nc)
+            self.say_sys("Action narration window: %s (mode %d)." % (win, nc["other_mode"]))
         else:
-            self.say_sys("Action narration: %s (max_per_reply=%d, you_mode=%d, other_mode=%d). Use /sc narration on | off" % (
-                "ON" if nc["enabled"] else "OFF", nc["max_per_reply"], nc["you_mode"], nc["other_mode"]))
+            win = "party" if nc["other_mode"] == 7 else ("log" if nc["other_mode"] == 121 else "mode %d" % nc["other_mode"])
+            self.say_sys("Action narration: %s | window: %s (max_per_reply=%d, you_mode=%d, other_mode=%d). Use /sc narration on|off | window party|log" % (
+                "ON" if nc["enabled"] else "OFF", win, nc["max_per_reply"], nc["you_mode"], nc["other_mode"]))
 
     def cmd_emotes(self, rest):
         ec = self.cfg.setdefault("emotes", dict(DEFAULT_CONFIG["emotes"]))
@@ -3048,17 +3171,25 @@ class Bridge:
                                                         (", %.1f yalms" % g.dist) if g.dist is not None else ""))
             elif verb == "guest":
                 a = rest.split(None, 1)
-                if len(a) != 2 or a[0].lower() not in ("add", "drop", "remove"):
-                    S("Usage: /sc guest add <name>  |  /sc guest drop <name>")
-                elif a[0].lower() == "add":
-                    g = self.add_guest(a[1], how="manual", manual=True)
-                    if g:
-                        g.manual = True
-                        S("%s joined the chatter as a guest." % g.name)
+                sub = a[0].lower() if a else ""
+                if sub == "add_target":
+                    self.raw_emit("add_target_guest", "", "")
+                    log("requested current target from Lua for guest add")
+                elif sub == "add":
+                    gname = a[1].strip() if len(a) > 1 else (ev.get("target") or "").strip()
+                    if not gname:
+                        S("Usage: /sc guest add [name] (or target an NPC/bot in game first)  |  /sc guest drop <name>")
                     else:
-                        S("Couldn't add '%s' as a guest (disabled, a party/squad name, or generic guests are off and it has no sheet)." % a[1])
-                else:
+                        g = self.add_guest(gname, how="manual", idx=ev.get("target_idx"), manual=True)
+                        if g:
+                            g.manual = True
+                            S("%s joined the chatter as a guest." % g.name)
+                        else:
+                            S("Couldn't add '%s' as a guest (disabled, a party/squad name, or generic guests are off and it has no sheet)." % gname)
+                elif sub in ("drop", "remove") and len(a) == 2:
                     S("Dropped %s." % a[1] if self.drop_guest(a[1], "manual") else "No active guest called '%s'." % a[1])
+                else:
+                    S("Usage: /sc guest add [name]  |  /sc guest drop <name>  |  /sc guests")
             elif verb in ("enable", "disable"):
                 m = self.find_member(rest)
                 if not m:
@@ -3106,6 +3237,35 @@ class Bridge:
             m.data["callouts"] = co
             m.save()
             S("%s will %s skillchain callouts." % (m.name, "make" if co["enabled"] else "not make"))
+        elif v == "weapon" and len(a) >= 2:
+            m = self.find_member(a[1])
+            if not m:
+                S("No member called '%s'." % a[1])
+                return
+            if len(a) == 2:
+                cur = self.engine.confirmed_weapon(m.name) or "auto (unconfirmed)"
+                S("%s weapon: %s. Use /sc sc weapon %s <sword|axe|dagger|... | auto>" % (m.name, cur, m.name))
+                return
+            wraw = " ".join(a[2:]).strip()
+            co = m.data.get("callouts") if isinstance(m.data.get("callouts"), dict) else {}
+            if wraw.lower() in ("auto", "clear", "none", "reset"):
+                co.pop("weapon", None)
+                co.pop("weapon_manual", None)
+                m.data["callouts"] = co
+                m.save()
+                self.engine.observed_weapon.pop(m.name.lower(), None)
+                S("%s weapon reset to auto (will learn from Forever or combat)." % m.name)
+                return
+            wnorm = __import__('sc_engine').normalize_weapon(wraw)
+            if not wnorm:
+                S("Unknown weapon '%s'. Try: sword, great_sword, axe, great_axe, dagger, hand_to_hand, club, staff, scythe, polearm, katana, great_katana, archery, marksmanship." % wraw)
+                return
+            co["weapon"] = wnorm
+            co["weapon_manual"] = True
+            m.data["callouts"] = co
+            m.save()
+            self.engine.observed_weapon[m.name.lower()] = wnorm
+            S("%s weapon set to %s." % (m.name, wnorm))
         elif v == "test":
             S(self.engine.simulate())
         elif v in ("pool", "ws") and len(a) > 1:
@@ -3124,7 +3284,7 @@ class Bridge:
                                     if cat != "normal" else ", ".join(w["name"] for w in rows[:40]) + " ..."))
         elif v in ("", "status"):
             S(self.engine.status())
-            S("Use /sc sc off|minimal|normal|full, /sc sc mute <name>, /sc sc test, /sc sc pool <name>, /sc sc info <ws>, /sc sc list relic|mythic")
+            S("Use /sc sc off|minimal|normal|full, /sc sc weapon <name> <type|auto>, /sc sc mute <name>, /sc sc test, /sc sc pool <name>, /sc sc info <ws>")
         else:
             S("Usage: /sc sc off|minimal|normal|full | mute <name> | unmute <name> | test | pool <name> | info <ws> | list <relic|mythic|empyrean|aeonic>")
 

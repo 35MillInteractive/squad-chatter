@@ -1,18 +1,40 @@
 """Named action lines for local replies. Only plain text reaches the speech packer."""
 import re
 
-DEFAULTS = {"enabled": True, "max_per_reply": 1, "you_mode": 7, "other_mode": 121}
+DEFAULTS = {"enabled": True, "max_per_reply": 2, "you_mode": 7, "other_mode": 7}
 PRONOUN = re.compile(r"^(?:I|me|my|myself|you|your|we|our|he|she|they|their|his|her|it|its|the|a|an|someone|everyone|narrator|player)$", re.I)
 NAME = re.compile(r"[A-Za-z][A-Za-z'-]*(?: [A-Za-z][A-Za-z'-]*){0,3}$")
 MOTION = ("nod smile grin laugh chuckle lean wink blink frown shrug reach bow wave blush "
           "sigh glance beam turn kneel pat take watch tilt squint gaze look brush step "
           "grip raise lift shake rest offer walk squeeze sit stand lower bite pull close "
-          "open stretch whisper pause place exhale inhale point move tap scratch rub glance "
-          "smirk fold clasp draw stare wince breathe shiver touch").split()
+          "open stretch whisper pause place exhale inhale point move tap scratch rub "
+          "smirk fold clasp draw stare wince breathe shiver touch give wrap gesture motion "
+          "tug shift adjust cross uncross steady brace heave heft clear drop").split()
 LEAD = re.compile(r"""(?:,\s*|\s+)(?:and\s+|before\s+|then\s+)?(?:(?:I|he|she|they)\s+)?"""
                   r"""(?:say(?:s|ing)?|said|repl(?:y|ies|ying)|respond(?:s|ing)?|whisper(?:s|ing)?|ask(?:s|ing)?)"""
                   r"""(?:\s+with)?\s*[,:"-]\s*""", re.I)
-BODY = re.compile(r"^(?:hand|eyes?|lips?|arm|shoulder|chin|head|gaze|fingers?|face|movements?)s?\b",re.I)
+BODY = re.compile(r"^(?:hand|eyes?|lips?|arm|shoulder|chin|head|gaze|fingers?|face|movements?)s?\b", re.I)
+IRREGULAR_3RD = {
+    "am": "is", "are": "is", "is": "is", "be": "is",
+    "have": "has", "has": "has",
+    "do": "does", "does": "does",
+    "go": "goes", "goes": "goes",
+    "say": "says", "says": "says",
+}
+MODALS = {"can", "could", "will", "would", "shall", "should", "may", "might", "must"}
+NON_VERB_STARTERS = {
+    "a", "an", "the", "this", "that", "these", "those", "some", "any", "no", "not",
+    "in", "on", "at", "to", "for", "from", "with", "without", "by", "of", "off",
+    "up", "down", "out", "over", "under", "into", "onto", "after", "before", "during",
+    "while", "as", "if", "and", "or", "but", "so", "yet", "still", "just", "only",
+    "silence", "quiet", "pause", "beat", "moment", "eyes", "hands", "lips", "fingers",
+}
+THIRD_PERSON_BODY = re.compile(
+    r"\b(?:his|her|their)\s+(?:[a-z'-]+\s+){0,2}"
+    r"(?:face|eyes?|lips?|mouth|voice|tone|shoulders?|head|hands?|arms?|chin|brow|jaw|chest|back|gaze|expression|smile|grin|smirk|frown|sigh|chuckle|laugh|nod|shrug|gear|weapon|sword|axe|shield)\b",
+    re.I,
+)
+SPEECH_PRONOUNS = re.compile(r"\b(?:I|I'm|I've|I'll|I'd|my|me|we|we're|our|you|you're|you've|you'll|your)\b", re.I)
 
 
 class Action(str):
@@ -29,131 +51,226 @@ def options(cfg):
     if isinstance(custom, dict):
         for key, default in DEFAULTS.items():
             v = custom.get(key)
-            if type(v) is type(default) and (type(v) is bool or (0 if key=="max_per_reply" else 1) <= v <= 255):
+            if type(v) is type(default) and (type(v) is bool or (0 if key == "max_per_reply" else 1) <= v <= 255):
                 result[key] = v
     return result
 
 
 def third(verb):
-    if verb.endswith(("sh", "ch", "ss", "x", "o")):
-        return verb+"es"
-    if verb.endswith("y") and verb[-2] not in "aeiou":
-        return verb[:-1]+"ies"
-    return verb+"s"
+    v = verb.lower()
+    if v in IRREGULAR_3RD:
+        return IRREGULAR_3RD[v]
+    if v in MODALS:
+        return v
+    if v.endswith(("sh", "ch", "ss", "x", "z", "o")):
+        return v + "es"
+    if len(v) >= 2 and v.endswith("y") and v[-2] not in "aeiou":
+        return v[:-1] + "ies"
+    return v + "s"
 
 
 VERBS = {v: third(v) for v in MOTION}
-VERBS.update({v:v for v in list(VERBS.values())})
-VERBS.update({"am":"is", "are":"is", "is":"is"})
+VERBS.update({v: v for v in list(VERBS.values())})
+VERBS.update(IRREGULAR_3RD)
+
+
+def conjugate_third(word):
+    """Conjugate any English verb to 3rd-person singular, preserving already-3rd-person or past-tense forms."""
+    w = word.lower()
+    if w in VERBS:
+        return VERBS[w]
+    if w in MODALS:
+        return w
+    if w.endswith("ed") and len(w) > 3:
+        return w
+    if w.endswith(("sh", "ch", "ss", "x", "z", "o")):
+        return w + "es"
+    if len(w) >= 2 and w.endswith("y") and w[-2] not in "aeiou":
+        return w[:-1] + "ies"
+    if w.endswith("s") and not w.endswith(("ss", "us", "is")) and len(w) > 2:
+        return w
+    return w + "s"
+
+
 def pronouns(sheet):
     hint = str(sheet.get("pronouns") or sheet.get("gender") or sheet.get("sex") or "").lower()
-    if not hint and str(sheet.get("race","")).lower()=="galka":
+    if not hint and str(sheet.get("race", "")).lower() == "galka":
         hint = "he"
-    if re.match(r"^(?:she|her|female|f)\b",hint):
+    if re.match(r"^(?:she|her|female|f)\b", hint):
         return "she", "her"
-    if re.match(r"^(?:he|him|male|m)\b",hint):
+    if re.match(r"^(?:he|him|male|m)\b", hint):
         return "he", "his"
     return "they", "their"
 
 
+def _reflexive(who):
+    return {"he": "himself", "she": "herself"}.get(who, "themself")
+
+
+def _object_pronoun(who):
+    return {"he": "him", "she": "her"}.get(who, "them")
+
+
+def _is_narration_fragment(raw, after_action):
+    """Detect un-asterisked third-person action fragments like ', a small, gruff smile on his face.'"""
+    s = raw.strip()
+    if not s or "?" in s or '"' in s:
+        return False
+    if SPEECH_PRONOUNS.search(s):
+        return False
+    body = s.lstrip(",;:- ").strip()
+    if not body:
+        return False
+    if THIRD_PERSON_BODY.search(body):
+        return True
+    if after_action and s[0] == "," and re.match(r"^(?:a\s+|an\s+|with\s+|his\s+|her\s+|their\s+|[a-z]+ing\b)", body):
+        return True
+    return False
+
+
 def parts(text, speaker, player, sheet, names, settings, split_sentences, log, scripted=False):
     """Yield str or Action in source order. A multi-actor beat uses one action allowance."""
-    valid = {n.lower():n for n in [speaker, player, *names]
-             if isinstance(n,str) and NAME.fullmatch(n) and not PRONOUN.fullmatch(n)}
+    valid = {n.lower(): n for n in [speaker, player, *names]
+             if isinstance(n, str) and NAME.fullmatch(n) and not PRONOUN.fullmatch(n)}
     allowed = settings["max_per_reply"] if settings["enabled"] else 0
     who, possessive = pronouns(sheet)
+    refl = _reflexive(who)
+    obj = _object_pronoun(who)
     keys = sorted(valid, key=len, reverse=True)
-    actor = "|".join(map(re.escape,keys+["you're","i'm","your","my","i","you","she","he","they","his","her","their"]))
-    actor_pat = re.compile(r"^("+actor+r")(?:('s))?\s+(.+)$", re.I)
-    two = re.compile(r",\s*(?:and|then|but)\s+(?!(?:my|his|her|their|your)\s)(?=(?:"+actor+r")\s+)",re.I)
+    actor = "|".join(map(re.escape, keys + ["you're", "i'm", "your", "my", "i", "you", "she", "he", "they", "his", "her", "their"]))
+    actor_pat = re.compile(r"^(" + actor + r")(?:('s))?\s+(.+)$", re.I)
+    two = re.compile(r",\s*(?:and|then|but)\s+(?!(?:my|his|her|their|your)\s)(?=(?:" + actor + r")\s+)", re.I)
+
+    def rewrite_body(body):
+        body = re.sub(r"\bmyself\b", refl, body, flags=re.I)
+        body = re.sub(r"\bmy\b", possessive, body, flags=re.I)
+        body = re.sub(r"\bI\s+([a-z]+)\b", lambda m: who + " " + (conjugate_third(m[1]) if who != "they" else m[1]), body)
+        body = re.sub(r"\bme\b", obj, body, flags=re.I)
+        if player and player.lower() in valid:
+            body = re.sub(r"\byours\b", player + "'s", body, flags=re.I)
+            body = re.sub(r"\byour\b", player + "'s", body, flags=re.I)
+            body = re.sub(r"\byou\b", player, body, flags=re.I)
+        if re.search(r"\b(?:you|your|yours|my|me|I)\b", body, re.I):
+            return None
+        body = re.sub(r"\b(then|and) ([a-z]+)", lambda m: m[1] + " " + (VERBS.get(m[2], m[2])), body)
+        body = re.sub(r",\s*(?:his|her|their|[A-Z][A-Za-z'-]*'s) eyes meeting .*$", "", body)
+        return body
 
     def render(raw, marked):
         clause = raw.strip(' ,"')
         match = actor_pat.match(clause)
         if not match:
-            # Explicitly scripted proper names can also describe an NPC or a place.
             first, _, body = clause.partition(" ")
-            if marked and first.istitle() and NAME.fullmatch(first) and not PRONOUN.fullmatch(first) and body and (scripted or body.split()[0].strip(".,") in VERBS):
-                return clause
-            if marked or re.match(r"^(?:(?:eyes|hands|lips|fingers) (?:meet|brush|reach|tremble)|(?:nods|smiles|laughs|leans|glances|shrugs|winks|blushes)\b)",clause,re.I):
+            # Explicitly scripted proper names or NPC names followed by a verb (e.g. *Moogli waves*)
+            if marked and first.istitle() and NAME.fullmatch(first) and not PRONOUN.fullmatch(first) and body:
+                second = body.split()[0].strip(".,!?").lower()
+                if scripted or (first.lower() not in VERBS and second in VERBS):
+                    return clause
+            # Verb-first marked actions like *smirks and gently tugs...* or *Watches Cassidy for a beat*
+            if marked and speaker and speaker.lower() in valid:
+                vm = re.match(r"^([A-Za-z]+)(.*)$", clause)
+                if vm:
+                    vword, vrest = vm.group(1), vm.group(2)
+                    vlow = vword.lower()
+                    if vlow not in NON_VERB_STARTERS and not PRONOUN.fullmatch(vword) and vrest.strip():
+                        # Accept known verbs, 3rd-person -s verbs, or any lowercase-leading verb phrase
+                        if vlow in VERBS or vlow.endswith(("s", "es", "ies", "ed")) or not vword[0].isupper():
+                            fixed = rewrite_body(conjugate_third(vword) + vrest)
+                            if fixed:
+                                return valid[speaker.lower()] + " " + fixed
+            if marked or re.match(r"^(?:(?:eyes|hands|lips|fingers) (?:meet|brush|reach|tremble)|(?:nods|smiles|laughs|leans|glances|shrugs|winks|blushes)\b)", clause, re.I):
                 return ""
             return None
         subject, genitive, body = match.groups()
         key = subject.lower()
-        if key in ("i'm","you're"):
-            body = "is "+body
-        if key in ("my","your","her","his","their") or genitive:
+        if key in ("i'm", "you're"):
+            body = "is " + body
+        if key in ("my", "your", "her", "his", "their") or genitive:
             if not marked and not BODY.match(body):
                 return None
             genitive = "'s"
         else:
-            word = re.match(r"[A-Za-z]+",body)
+            word = re.match(r"[A-Za-z]+", body)
             verb = word[0].lower() if word else ""
             if not marked:
-                if verb in ("take","takes") and not re.match(r"take[s]? (?:a |one |another )?(?:big )?(?:step|bite|breath|sip|seat|hand)\b", body,re.I):
+                if verb in ("take", "takes") and not re.match(r"take[s]? (?:a |one |another )?(?:big )?(?:step|bite|breath|sip|seat|hand)\b", body, re.I):
                     return None
-                if verb in ("look","looks") and re.match(r"looks? (?:forward|like|good|fine|ready|great|nice)\b",body,re.I):
+                if verb in ("look", "looks") and re.match(r"looks? (?:forward|like|good|fine|ready|great|nice)\b", body, re.I):
                     return None
-                if verb in ("am","are","is"):
-                    if not re.match(r"(?:am|are|is) (?:quiet|silent|still) (?:for|a|as|while)\b",body,re.I):
+                if verb in ("am", "are", "is"):
+                    if not re.match(r"(?:am|are|is) (?:quiet|silent|still) (?:for|a|as|while)\b", body, re.I):
                         return None
                 elif verb not in VERBS:
                     return None
             if verb in VERBS:
-                body = VERBS[verb]+body[word.end():]
+                body = VERBS[verb] + body[word.end():]
+            elif marked and key in ("i", "you") and word:
+                body = conjugate_third(verb) + body[word.end():]
             elif key not in valid:
                 return ""
-        name = speaker if key in ("i","i'm","my") else player if key in ("you","you're","your") else valid.get(key)
+        name = speaker if key in ("i", "i'm", "my") else player if key in ("you", "you're", "your") else valid.get(key)
         if not name or name.lower() not in valid:
             return ""
         name = valid[name.lower()]
-        body = re.sub(r"\bmy\b",possessive,body,flags=re.I)
-        body = re.sub(r"\bI\s+([a-z]+)\b",lambda m:who+" "+(VERBS.get(m[1],m[1]) if who!="they" else m[1]),body)
-        body = re.sub(r"\bme\b",speaker,body,flags=re.I)
-        if player and player.lower() in valid:
-            body = re.sub(r"\byours\b",player+"'s",body,flags=re.I)
-            body = re.sub(r"\byour\b",player+"'s",body,flags=re.I)
-            body = re.sub(r"\byou\b",player,body,flags=re.I)
-        if re.search(r"\b(?:you|your|yours|my|me|I)\b",body,re.I):
+        body = rewrite_body(body)
+        if body is None:
             return ""
-        body = re.sub(r"\b(then|and) ([a-z]+)",lambda m:m[1]+" "+VERBS.get(m[2],m[2]),body)
-        body = re.sub(r",\s*(?:his|her|their|[A-Z][A-Za-z'-]*'s) eyes meeting .*$","",body)
-        return name+(genitive or "")+" "+body
+        return name + (genitive or "") + " " + body
 
-    pattern = re.split(r"(\*[^*]*(?:\*|$))",text)
+    out = []
+    pattern = re.split(r"(\*[^*]*(?:\*|$))", text)
     for ix, block in enumerate(pattern):
-        marked = ix%2==1 or scripted
-        block = block.strip(' *')
-        if not block:
+        marked = ix % 2 == 1 or scripted
+        raw_block = block.strip(" *")
+        if not raw_block:
             continue
-        for raw in split_sentences(block):
+        # Catch trailing un-asterisked third-person narration fragments (e.g. "*Watches Cassidy*, a small smile on his face.")
+        if not marked and _is_narration_fragment(raw_block, bool(out and isinstance(out[-1], Action))):
+            frag = raw_block.lstrip(",;:- ").strip()
+            if out and isinstance(out[-1], Action) and settings["enabled"]:
+                prev = out[-1]
+                merged = prev.rstrip(".!?") + ", " + frag
+                if merged[-1] not in ".!?":
+                    merged += "."
+                if len(merged) <= 230:
+                    log("(merged narration fragment) " + raw_block + " -> " + merged)
+                    out[-1] = Action(merged, prev.kind)
+                    continue
+            log("(dropped narration fragment) " + raw_block)
+            continue
+        for raw in split_sentences(raw_block):
+            if not marked and _is_narration_fragment(raw, bool(out and isinstance(out[-1], Action))):
+                log("(dropped narration fragment) " + raw)
+                continue
             lead = LEAD.search(raw)
             base = raw[:lead.start()] if lead else raw
             clauses = two.split(base)
-            rendered = [render(clause,marked) for clause in clauses]
+            rendered = [render(clause, marked) for clause in clauses]
             if not marked and all(line is None for line in rendered):
-                yield raw
+                out.append(raw)
                 continue
             emitted = False
-            for clause,line in zip(clauses,rendered):
+            for clause, line in zip(clauses, rendered):
                 if line is None and not marked:
-                    yield clause.strip()
+                    out.append(clause.strip())
                     continue
                 if not line or not allowed:
-                    log("(dropped action) "+clause)
+                    log("(dropped action) " + clause)
                     continue
                 if line[-1] not in ".!?":
                     line += "."
-                if len(line)>230:
-                    log("(dropped long action) "+clause)
+                if len(line) > 230:
+                    log("(dropped long action) " + clause)
                     continue
-                log("(rewrote action) "+clause+" -> "+line)
-                mine = player and line.lower().startswith((player.lower()+" ",player.lower()+"'s "))
-                yield Action(line, "act_you" if mine else "act_other")
+                log("(rewrote action) " + clause + " -> " + line)
+                mine = player and line.lower().startswith((player.lower() + " ", player.lower() + "'s "))
+                out.append(Action(line, "act_you" if mine else "act_other"))
                 emitted = True
             if emitted:
                 allowed -= 1
             if lead:
-                speech=raw[lead.end():].strip(' ,"')
+                speech = raw[lead.end():].strip(' ,"')
                 if speech:
-                    yield speech
+                    out.append(speech)
+    for item in out:
+        yield item

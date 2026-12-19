@@ -375,7 +375,9 @@ public class MainWindow : Window {
   panelBtn.Margin = new Thickness(0, 2, 0, 0);
   panelBtn.ToolTip = "Fold the checklist away so the conversation fills the window";
   right.Children.Add(panelBtn);
-  var under = Row(showSystem, Gap(Btn("Clear", ClearChat, "small"), 14));
+  var guestBtn = Btn("Add target as guest", AddTargetAsGuest, "small");
+  guestBtn.ToolTip = "Add your current in-game target (NPC or bot) as a guest (same as /sc guest add)";
+  var under = Row(showSystem, Gap(guestBtn, 14), Gap(Btn("Clear", ClearChat, "small"), 6));
   under.Margin = new Thickness(2, 8, 0, 0);
   Grid.SetRow(under, 1); right.Children.Add(under);
   Grid.SetColumn(right, 2); body.Children.Add(right);
@@ -776,6 +778,18 @@ public class MainWindow : Window {
   chatList.Children.Add(card);
   if (chatList.Children.Count > 600) chatList.Children.RemoveAt(0);
   chatScroll.ScrollToEnd();
+ }
+
+ void AddTargetAsGuest() {
+  if (home == null) return;
+  try {
+   var bdir = Path.Combine(home, "bridge");
+   Directory.CreateDirectory(bdir);
+   File.AppendAllText(Path.Combine(bdir, "outbox.jsonl"), "{\"t\":\"cmd\",\"line\":\"guest add_target\"}\n", Encoding.UTF8);
+   footer.Text = bridge.Running ? "Asked the game to add your current target as a guest." : "Start the bridge first, then click Add target as guest.";
+  } catch (Exception ex) {
+   footer.Text = "Could not send guest command: " + ex.Message;
+  }
  }
 
  void ClearChat() {

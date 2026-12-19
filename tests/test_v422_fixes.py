@@ -1,0 +1,256 @@
+"""Unit tests for Squad Chatter v4.2.2 fixes."""
+import heapq
+import json
+import os
+import sys
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+ROOT = Path(__file__).resolve().parents[1]
+ADDON = ROOT / "squadchatter"
+sys.path.insert(0, str(ADDON))
+
+import squadchatter_bridge as bridge
+import narration
+import sc_engine
+import forever_sync
+
+
+class TestV422Fixes(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        for key, v in [("HOME", tmp.name), ("log", Mock()), ("PACKS", None)]:
+            guard = patch.object(bridge, key, v)
+            guard.start()
+            self.addCleanup(guard.stop)
+        (self.tmp / "bridge").mkdir()
+        (self.tmp / "squad").mkdir()
+        (self.tmp / "config.json").write_text(json.dumps({"narration": {}, "emotes": {}, "callouts": {}}), encoding="utf-8")
+        self.inbox = self.tmp / "bridge" / "inbox.txt"
+        self.kade = SimpleNamespace(
+            name="Kade",
+            aliases=[],
+            talk=60,
+            enabled=True,
+            save=Mock(),
+            data={
+                "name": "Kade",
+                "race": "Galka",
+                "job": "WAR/MNK",
+                "level": 22,
+                "pronouns": "he/him",
+                "voice_examples": [
+                    "Eat first. Fight after.",
+                    "Hmph. That one hits harder than it looks. Good.",
+                ],
+                "callouts": {},
+            },
+            describe_interests=lambda: "Interests: smithing.",
+        )
+        b = self.b = bridge.Bridge.__new__(bridge.Bridge)
+        b.cfg = json.loads(json.dumps(bridge.DEFAULT_CONFIG))
+        b.cfg.update(narration={}, max_reply_lines=2, max_reply_chars=146, delay_scale=0)
+        b._tl = threading.local()
+        b.absent_vocative_patterns = lambda: []
+        b.members = [self.kade]
+        b.guests = {}
+        b.guest_sheets = [SimpleNamespace(name="_generic", generic=True, enabled=True, story=False, special=False, talk=50, matches=lambda n: False, data={"name": "_generic", "talkativeness": 50, "voice_examples": []}, describe_interests=lambda: "")]
+        b.speech_end = b.scene_end = b.sched_seq = 0
+        b.sched = []
+        b.sched_cv = threading.Condition()
+        b.inbox_lock = threading.RLock()
+        b.player = "Cassidy"
+        b.player_info = "Hume adventurer"
+        b.player_level = 22
+        b.zone_name = "Bastok Markets"
+        b.weather_id = 0
+        b.vtime = ""
+        b.party = ["Cassidy", "Kade"]
+        b.party_times = []
+        b.in_fight = False
+        b.enabled = True
+        b.emote_last = {}
+        b.emote_last_text = {}
+        b.conv_partner = None
+        b.conv_partner_t = 0
+        b.presence_required = lambda: True
+        b.party_step_aside = lambda: False
+        b.native_dup = lambda *_: False
+        b.is_template = lambda m: False
+        b.is_present = lambda m: True
+        b.summoned_mates = lambda: [self.kade]
+        b.active_members = lambda: [self.kade]
+        b.find_member = lambda name, include_disabled=False: self.kade if str(name).lower() == "kade" else None
+        b.style_for = lambda m: "fantasy"
+        b.mode = lambda: "ai"
+        b.ai_allowed = lambda: True
+        b.touch_player = lambda: None
+        b.write_track = lambda: None
+        b.rng = bridge.random.Random(1)
+        b.state = {}
+        b.director = None
+        b.packs = None
+        b.fsync = None
+        b.mem = SimpleNamespace(entries=[], add=lambda who, text, weight, pf, kind: b.mem.entries.append(SimpleNamespace(who=who, text=text, weight=weight, player_flag=pf, kind=kind)), context=lambda fn: ([], []), recap_text=lambda: "", notes_text=lambda: "")
+        b.w = lambda _: 1.0
+        b.llm = Mock()
+        b.llm.was_truncated.return_value = False
+        b.engine = sc_engine.Engine(b)
+
+    def flush(self):
+        while self.b.sched:
+            heapq.heappop(self.b.sched)[-1]()
+        if not self.inbox.exists():
+            return []
+        return [tuple(line.split("\t")) for line in self.inbox.read_text(encoding="utf-8").splitlines()]
+
+    # --- Fix 1: narration.py ---
+    def test_narration_arbitrary_first_person_verbs(self):
+        out = self.b.clean_reply(self.kade, "*I wrap my arm around Cassidy's shoulders.* Got you.")
+        self.assertEqual(out, ["Kade wraps his arm around Cassidy's shoulders.", "Got you."])
+        out2 = self.b.clean_reply(self.kade, "*I give a small, gruff smile.* Ready.")
+        self.assertEqual(out2, ["Kade gives a small, gruff smile.", "Ready."])
+        out3 = self.b.clean_reply(self.kade, "*I gesture toward the forge.* Come on.")
+        self.assertEqual(out3, ["Kade gestures toward the forge.", "Come on."])
+
+    def test_narration_verb_first_and_unasterisked_fragment_merge(self):
+        out = self.b.clean_reply(self.kade, "*Watches Cassidy for a beat*, a small, gruff smile on his face.")
+        self.assertEqual(len(out), 1)
+        self.assertIsInstance(out[0], narration.Action)
+        self.assertEqual(out[0], "Kade watches Cassidy for a beat, a small, gruff smile on his face.")
+
+    def test_narration_verb_first_smirks_and_two_actions(self):
+        out = self.b.clean_reply(self.kade, "*smirks and gently tugs Cassidy's sleeve.* *motions to his own gear.*")
+        self.assertEqual(len(out), 2)
+        self.assertTrue(all(isinstance(x, narration.Action) for x in out))
+        self.assertTrue(out[0].startswith("Kade smirks"))
+        self.assertTrue(out[1].startswith("Kade motions"))
+
+    def test_narration_standalone_third_person_fragment_dropped(self):
+        out = self.b.clean_reply(self.kade, "a small, gruff smile on his face.")
+        self.assertEqual(out, [])
+
+    # --- Fix 2: default other_mode=7 & /sc narration window party|log ---
+    def test_narration_window_command_and_default(self):
+        opts = narration.options(self.b.cfg)
+        self.assertEqual(opts["other_mode"], 7)
+        self.assertEqual(opts["max_per_reply"], 2)
+        self.b.cmd_narration("window log")
+        self.assertEqual(self.b.cfg["narration"]["other_mode"], 121)
+        saved = json.loads((self.tmp / "config.json").read_text(encoding="utf-8"))
+        self.assertEqual(saved["narration"]["other_mode"], 121)
+        self.b.cmd_narration("window party")
+        self.assertEqual(self.b.cfg["narration"]["other_mode"], 7)
+        saved2 = json.loads((self.tmp / "config.json").read_text(encoding="utf-8"))
+        self.assertEqual(saved2["narration"]["other_mode"], 7)
+
+    # --- Fix 3: verbatim example parroting & repeat rejection ---
+    def test_parroted_voice_example_rejected_and_retried(self):
+        self.b.llm.chat.side_effect = ["Eat first. Fight after.", "Good to see you back, Cassidy."]
+        lines = self.b.gen_lines(self.kade, "Cassidy waves to you.")
+        self.assertEqual(lines, ["Good to see you back, Cassidy."])
+        self.assertEqual(self.b.llm.chat.call_count, 2)
+
+    def test_parroted_style_example_rejected(self):
+        self.b.llm.chat.side_effect = ["Stay close, the road ahead is unkind.", "Keep your shield up."]
+        lines = self.b.gen_lines(self.kade, "Cassidy asks about the road.")
+        self.assertEqual(lines, ["Keep your shield up."])
+        self.assertEqual(self.b.llm.chat.call_count, 2)
+
+    def test_empty_after_filter_retries_plain_speech(self):
+        self.b.llm.chat.side_effect = ["*He shakes his head.*", "Not today, Cassidy."]
+        lines = self.b.gen_lines(self.kade, "Cassidy hugs you.")
+        self.assertEqual(lines, ["Not today, Cassidy."])
+        self.assertEqual(self.b.llm.chat.call_count, 2)
+
+    # --- Fix 4 & 5: emotes cooldown 3s, solo-mate fallback, target guest auto-add ---
+    def test_emote_default_cooldown_is_3_and_solo_mate_fallback(self):
+        self.assertEqual(bridge.DEFAULT_CONFIG["emotes"]["cooldown_seconds"], 3)
+        self.b.llm.chat.return_value = "Hey there, Cassidy."
+        self.b.on_emote({"t": "emote", "text": "Cassidy waves.", "target": None})
+        sent = self.flush()
+        self.assertTrue(any(k == "party" and sp == "Kade" for k, sp, _ in sent))
+
+    def test_emote_auto_adds_valid_npc_target_as_guest(self):
+        self.b.llm.chat.return_value = "Welcome to Bastok, traveller!"
+        self.b.on_emote({
+            "t": "emote",
+            "text": "Cassidy waves to Cid.",
+            "target": "Cid",
+            "target_idx": 42,
+            "target_guest_ok": True,
+        })
+        self.assertIn("cid", self.b.guests)
+        sent = self.flush()
+        self.assertTrue(any(k == "say" and sp == "Cid" for k, sp, _ in sent))
+
+    def test_emote_does_not_auto_add_monster(self):
+        self.b.on_emote({
+            "t": "emote",
+            "text": "Cassidy waves to Wild Rabbit.",
+            "target": "Wild Rabbit",
+            "target_idx": 99,
+            "target_guest_ok": False,
+        })
+        self.assertNotIn("wild rabbit", self.b.guests)
+
+    def test_guest_add_uses_current_target_when_no_name_given(self):
+        self.b.llm.chat.return_value = "Need something?"
+        self.b.handle({"t": "cmd", "line": "guest add", "target": "Iron Eater", "target_idx": 77, "target_guest_ok": True})
+        self.assertIn("iron eater", self.b.guests)
+
+    # --- Fix 6: real equipped weapon, observed WS lock, no blind guessed WS, /sc sc weapon ---
+    def test_forever_sync_reads_equipped_weapon(self):
+        root = self.tmp / "forever"
+        (root / "server" / "sql").mkdir(parents=True)
+        (root / "backups" / "squads" / "auto" / "Cassidy").mkdir(parents=True)
+        (root / "server" / "sql" / "item_weapon.sql").write_text(
+            "INSERT INTO item_weapon VALUES (21608,'onion_sword_ii',3,0,0,0,0,2,1,240,1,0);\n",
+            encoding="utf-8",
+        )
+        backup = {
+            "squad": {
+                "squad_mate": {"cols": ["id", "slot", "name", "race", "face", "nation", "mjob", "sjob", "template"],
+                               "rows": [[1, 1, "Kade", 8, 13, 0, 1, 2, 0]]},
+                "squad_job": {"cols": ["squad_id", "job", "level", "exp"], "rows": [[1, 1, 22, 0]]},
+                "squad_equip": {"cols": ["squad_id", "job", "slot", "itemid"], "rows": [[1, 1, 0, 21608]]},
+            }
+        }
+        (root / "backups" / "squads" / "auto" / "Cassidy" / "Cassidy-squad.xisquad").write_text(json.dumps(backup), encoding="utf-8")
+        info = forever_sync.read_real(str(root), {})
+        self.assertEqual(info["members"][0]["weapon"], "sword")
+
+    def test_sc_no_blind_guessed_ws_on_tp_and_observed_ws_locks_weapon(self):
+        # Kade is WAR with no confirmed weapon yet -> tp_ready_fire must NOT say Gale Axe
+        self.b.engine.tp["kade"] = 1000
+        self.b.engine.tp_announced["kade"] = True
+        self.b.engine.tp_ready_fire(self.kade)
+        sent = self.flush()
+        self.assertTrue(sent, "Should still emit generic tp_ready")
+        for _, _, txt in sent:
+            self.assertNotIn("Axe", txt)
+
+        # Now Kade uses Fast Blade (Sword WS) -> observed_weapon locks to sword!
+        fb = self.b.engine.data.find("Fast Blade")
+        self.b.engine.on_ws("Kade", fb, None)
+        self.assertEqual(self.b.engine.confirmed_weapon("Kade"), "sword")
+        pool_names = [w["name"] for w in self.b.engine.pool("Kade", allow_guess=False)]
+        self.assertIn("Fast Blade", pool_names)
+        self.assertFalse(any("Axe" in n for n in pool_names))
+
+    def test_cmd_sc_weapon_sets_and_resets(self):
+        self.b.cmd_sc("weapon Kade sword")
+        self.assertEqual(self.kade.data["callouts"]["weapon"], "sword")
+        self.assertTrue(self.kade.data["callouts"]["weapon_manual"])
+        self.b.cmd_sc("weapon Kade auto")
+        self.assertNotIn("weapon", self.kade.data["callouts"])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
