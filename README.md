@@ -1,10 +1,10 @@
-# Squad Chatter 4.2.2
+# Squad Chatter 4.2.3
 
 Give your XI Forever Offline squad a voice, talk to guests and follow your story as you travel. The new Windows app runs the bridge between Ashita and your local model. You can also play written scenes without a model.
 
 **Playing on Forever 0.4.27 or later?** Open **Mods → Add from GitHub** and enter `35MillInteractive/squad-chatter`. Then [turn on the add-on and start the bridge](#install-from-the-mods-page). For a standalone install, use the [release zip](https://github.com/35MillInteractive/squad-chatter/releases/latest).
 
-## Squad Chatter 4.2.2
+## Squad Chatter 4.2.3
 
 - **Narration toggle (`/sc narration on|off`)**: Turning `narration.enabled` off now restores the clean plain-speech prompt (no asterisks or action narration), and `/sc narration on|off` persists the setting to `config.json` immediately without a restart.
 - **Better backstories & character sheets**: Forever-synced mate sheets are now split into short, clearly labelled sections (`PERSONALITY`, `QUIRK`, `GOAL`, `FEAR`, `BACKSTORY`, `HOOKS`, `RELATIONSHIPS`), `{player}` placeholders are filled in everywhere, Ollama `num_ctx` defaults to `8192` so long backstories do not overflow the context window, and the Tale Keeper now samples a mate's own hooks, backstory, and relationships for idle/zone topics.
@@ -93,7 +93,7 @@ To uninstall, choose **Turn off** before **Remove from list**. Turning it off re
 
 ## Standalone Windows installer
 
-1. Download **SquadChatter-v4.2.2.zip** from [Releases](https://github.com/35MillInteractive/squad-chatter/releases/tag/v4.2.2) and extract it. The release zip includes the compiled app.
+1. Download **SquadChatter-v4.2.3.zip** from [Releases](https://github.com/35MillInteractive/squad-chatter/releases/tag/v4.2.3) and extract it. The release zip includes the compiled app.
 2. Close the game, Ashita, xiloader and any Squad Chatter app or bridge window. Double-click **`Install-SquadChatter.bat`**.
 3. Confirm your Forever folder. The installer copies the add-on, preserves your existing sheets and story, adds `/addon load squadchatter` to `Ashita\scripts\xiforever.txt` and creates a **SquadChatter Bridge** desktop shortcut. It can help you install Python and Ollama and pull the model.
 4. Open the shortcut and choose **Start the bridge**. Use **`Uninstall-SquadChatter.bat`** to remove a standalone installation.

@@ -29,7 +29,7 @@ import traceback
 import urllib.error
 import urllib.request
 
-VERSION = "4.2.2"
+VERSION = "4.2.3"
 
 # --------------------------------------------------------------------------- paths
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -1395,6 +1395,14 @@ class Bridge:
             return None
         raw = self.llm.chat(self.build_messages(g, situation))
         lines = self.clean_reply(g, raw)
+        if player_involved and (self._is_parroted_reply(g, lines) == "example" or self._action_only(lines)):
+            log("(guest %s: example copy or action-only reply to player; retrying)" % g.name)
+            raw2 = self.llm.chat(self.build_messages(g, situation + " Answer %s directly with a short SPOKEN sentence in your own fresh words." % self.player))
+            lines2 = self.clean_reply(g, raw2)
+            if lines2 and self._is_parroted_reply(g, lines2) != "example" and not self._action_only(lines2):
+                lines = lines2
+            elif self._is_parroted_reply(g, lines) == "example":
+                lines = []
         if not lines:
             return None
         w, canon = self.guest_weight(g, player_involved)
@@ -1493,8 +1501,11 @@ class Bridge:
             "trail off or end with an ellipsis. Do not speak for anyone else. Do not invent new named people, places, "
             "bosses or plot events: only use what is in WORLD, STORY and NOTES. Lines marked as banter are idle flavor and are never plot. "
             "Only the people listed as PRESENT can hear you; anyone listed as away is not here. "
+            "Answer what %s actually said, directly and in the moment: a greeting gets a greeting back, and a casual question "
+            "(how are you, what are you doing) gets a plain personal answer. Do not drift into dramatic talk about journeys, "
+            "battles or the road ahead unless %s brought it up. "
             "If you truly have nothing to add, reply with exactly: ..."
-        ) % (m.name, self.player, m.name, c["max_reply_chars"], narr_rule)
+        ) % (m.name, self.player, m.name, c["max_reply_chars"], narr_rule, self.player, self.player)
 
     def forever_greeting(self, kind, who):
         """Say a member's Forever greeting line (level up / knocked out / called), tokens filled. Only for synced members."""
@@ -1754,11 +1765,11 @@ class Bridge:
             m.describe_interests(),
             "Current mood: %s (%s)." % (mood, {"silent": "says almost nothing", "quiet": "terse, few words",
                                                "normal": "natural", "chatty": "talkative, a bit more animated"}[mood]),
-            "Voice tone reference ONLY (never copy or repeat these lines verbatim): " + " | ".join(_fp(x) for x in d.get("voice_examples", [])[:5]),
+            "Use your own fresh words for every reply. Never recite catchphrases or stock lines.",
         ])
         style = self.style_for(m)
         sheet.append(STYLE_GUIDE[style])
-        sheet.append("Talk style reference ONLY (never copy or repeat these lines verbatim): " + " | ".join(STYLE_EXAMPLES[style]))
+        sheet.append("Keep the tone of that talk style, but always phrase replies yourself.")
         presence = self.presence_block(m)
         canon = self.director.canon_block() if self.director else ""
         system = self.era_rules(m) + "\n\n" + "\n".join(x for x in sheet if x.strip()) + \
@@ -1885,28 +1896,56 @@ class Bridge:
     def _norm_parrot(text):
         return re.sub(r"[^a-z0-9]+", " ", str(text or "").lower()).strip()
 
+    @staticmethod
+    def _parrot_tokens(text):
+        return [t for t in Bridge._norm_parrot(text).split() if t]
+
+    def _example_texts(self, m):
+        out = []
+        for ex in (getattr(m, "data", {}) or {}).get("voice_examples") or []:
+            out.append(str(ex).replace("{player}", self.player or "").replace("{master}", self.player or ""))
+        for exs in STYLE_EXAMPLES.values():
+            out.extend(exs)
+        return out
+
+    def _overlaps_example(self, spoken, examples):
+        """True when a spoken line copies an example fully or in part (prefix, substring, or high word overlap)."""
+        rt = self._parrot_tokens(spoken)
+        if len(rt) < 3 or len(" ".join(rt)) < 10:
+            return False
+        rset = set(rt)
+        rstr = " ".join(rt)
+        for ex in examples:
+            et = self._parrot_tokens(ex)
+            if len(et) < 3:
+                continue
+            estr = " ".join(et)
+            if rstr == estr or rstr in estr or (len(et) >= 4 and estr in rstr):
+                return True
+            eset = set(et)
+            inter = len(rset & eset)
+            if inter >= 4 and inter / len(rset) >= 0.75 and inter / len(eset) >= 0.6:
+                return True
+            for i in range(len(rt) - 3):
+                gram = " ".join(rt[i:i + 4])
+                if (" " + gram + " ") in (" " + estr + " ") and len(rt) <= len(et) + 3:
+                    return True
+        return False
+
     def _is_parroted_reply(self, m, lines):
-        """Return 'example' if verbatim-copying voice/style examples, 'repeat' if repeating a recent line, else None."""
+        """Return 'example' if copying voice/style examples (full or partial), 'repeat' if repeating a recent line, else None."""
         if not lines:
             return None
         spoken = [l for l in lines if not isinstance(l, narration.Action)]
         if not spoken:
             return None
-        examples = set()
-        for ex in (m.data.get("voice_examples") or []):
-            s = str(ex).replace("{player}", self.player or "")
-            n = self._norm_parrot(s)
-            if len(n) >= 8:
-                examples.add(n)
-        for exs in STYLE_EXAMPLES.values():
-            for ex in exs:
-                n = self._norm_parrot(ex)
-                if len(n) >= 8:
-                    examples.add(n)
+        examples = self._example_texts(m)
         for l in spoken:
-            n = self._norm_parrot(l)
-            if len(n) >= 8 and n in examples:
+            if self._overlaps_example(l, examples):
                 return "example"
+            for sent in split_sentences(l):
+                if self._overlaps_example(sent, examples):
+                    return "example"
         repeats = set()
         entries = getattr(getattr(self, "mem", None), "entries", None) or []
         recent = 0
@@ -1927,8 +1966,13 @@ class Bridge:
                 return "repeat"
         return None
 
-    def gen_lines(self, m, situation, topics=False):
-        """Ask the model once; retry once on absent mate, truncation, empty post-filter, or verbatim parroting."""
+    @staticmethod
+    def _action_only(lines):
+        return bool(lines) and all(isinstance(l, narration.Action) for l in lines)
+
+    def gen_lines(self, m, situation, topics=False, needs_speech=False):
+        """Ask the model once; retry once on absent mate, truncation, empty post-filter, verbatim parroting,
+        or (when needs_speech) an action-only reply to direct player speech."""
         msgs = self.build_messages(m, situation, topics)
         raw = self.llm.chat(msgs)
         trunc = self.llm.was_truncated()
@@ -1939,13 +1983,18 @@ class Bridge:
         if parroted:
             log("(rejected verbatim example/repeat for %s) %s" % (m.name, " / ".join(lines)))
         empty_after_filter = bool(raw and not lines)
-        if hit or parroted or empty_after_filter:
+        action_only = bool(needs_speech and self._action_only(lines))
+        if action_only:
+            log("(action-only reply to player speech from %s; asking for spoken words) %s" % (m.name, " / ".join(lines)))
+        if hit or parroted or empty_after_filter or action_only:
             extra = ""
             npred = None
             if hit:
                 extra += " Reminder: %s is NOT here right now. Do not speak to them or treat them as present." % " and ".join(sorted(set(hit)))
             if parroted:
                 extra += " Do NOT repeat example lines or anything you already said. Answer the player's actual message in fresh words."
+            if action_only:
+                extra += " You only described an action. Include a short SPOKEN reply that directly answers what %s said." % self.player
             if empty_after_filter and trunc:
                 extra += " Answer in ONE short complete sentence."
                 npred = int(self.cfg["ollama"]["num_predict"]) * 2
@@ -1956,8 +2005,12 @@ class Bridge:
             trunc2 = self.llm.was_truncated()
             self._tl.absent_hit = []
             lines2 = self.clean_reply(m, raw2, trunc2)
-            if parroted == "example":
-                lines = lines2 if (lines2 and self._is_parroted_reply(m, lines2) != "example") else None
+            if action_only:
+                if lines2 and not self._action_only(lines2) and self._is_parroted_reply(m, lines2) != "example":
+                    lines = lines2
+            elif parroted == "example":
+                lines = lines2 if (lines2 and self._is_parroted_reply(m, lines2) != "example"
+                                   and not (needs_speech and self._action_only(lines2))) else None
             else:
                 lines = lines2 or lines
         return lines or None
@@ -1965,8 +2018,8 @@ class Bridge:
     def native_answered_since(self, t):
         return self.native_active() and self.native_last >= t
 
-    def ai_reply(self, m, situation, weight, player_flag, trigger_text="", speak=True, topics=False):
-        lines = self.gen_lines(m, situation, topics)
+    def ai_reply(self, m, situation, weight, player_flag, trigger_text="", speak=True, topics=False, needs_speech=False):
+        lines = self.gen_lines(m, situation, topics, needs_speech=needs_speech)
         if not lines:
             return None
         if not speak:
@@ -2449,7 +2502,7 @@ class Bridge:
         last_line, last_m = None, None
         t_said = now()
         for m in responders:
-            lines = self.ai_reply(m, '%s says to the party: "%s"' % (self.player, text), self.w("w_reply_to_player"), True, text, speak=False)
+            lines = self.ai_reply(m, '%s says to the party: "%s"' % (self.player, text), self.w("w_reply_to_player"), True, text, speak=False, needs_speech=True)
             if lines and self.native_answered_since(t_said):
                 log("(Forever's AI chat already answered; not repeating)")
                 lines = None
@@ -2815,7 +2868,7 @@ class Bridge:
                 sit = ('%s said to the whole party: "%s" So far: %s It is your turn: give your own answer, and where it feels natural react to, '
                        'add to, or gently tease what was just said. Do not repeat it.' % (
                            self.player, text, " ".join('%s said: "%s"' % (n, l) for n, l in prior)))
-            lines = self.gen_lines(m, sit)
+            lines = self.gen_lines(m, sit, needs_speech=True)
             if i == 0 and lines and self.native_answered_since(t_said):
                 log("(Forever's AI chat already answered; not repeating)")
                 lines = None

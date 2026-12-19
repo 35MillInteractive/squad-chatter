@@ -168,7 +168,9 @@ class TestV421Fixes(unittest.TestCase):
         self.assertNotIn("{player}", sys_prompt)
         self.assertIn("worthy of Cassidy", sys_prompt)
         self.assertIn("Loyal to Cassidy", sys_prompt)
-        self.assertIn("Stay behind me, Cassidy.", sys_prompt)
+        # v4.2.3: literal voice examples are kept on the sheet but no longer put in the prompt.
+        self.assertEqual(sheet.get("voice_examples"), ["Stay behind me, {player}."])
+        self.assertNotIn("Stay behind me, Cassidy.", sys_prompt)
 
     def test_legacy_unstructured_sheet_parsed_into_labels(self):
         legacy = {
@@ -223,7 +225,7 @@ class TestV421Fixes(unittest.TestCase):
         self.b.members = [kade, rino]
         self.b.cfg["group_chain"]["extra_chance"] = 100
 
-        def fake_gen(m, sit):
+        def fake_gen(m, sit, **kw):
             if m.name == "Rinonana":
                 return []  # middle mate fails / returns empty
             return ["Ready when you are."]
@@ -239,7 +241,7 @@ class TestV421Fixes(unittest.TestCase):
         self.b.members = [kade, rino]
         self.b.cfg["group_chain"]["extra_chance"] = 100
 
-        def fake_gen(m, sit):
+        def fake_gen(m, sit, **kw):
             if m.name == "Kade":
                 return ["I am ready."]
             return ["What do you think, Cassidy?"]
@@ -256,7 +258,7 @@ class TestV421Fixes(unittest.TestCase):
         self.b.members = [kade, rino]
         self.b.cfg["group_chain"]["extra_chance"] = 100
 
-        def fake_gen(m, sit):
+        def fake_gen(m, sit, **kw):
             if m.name == "Kade" and "Earlier:" not in sit:
                 return ["I am ready."]
             if m.name == "Rinonana":

@@ -1,5 +1,10 @@
 # SquadChatter changelog
 
+## v4.2.3 (2026-12-18)
+- **Stop example-line parroting at the root:** prompts for party, guest and linkshell replies no longer include literal `voice_examples` or `STYLE_EXAMPLES` dialogue (the `voice_examples` field stays in character files for compatibility). The anti-parrot check now also catches partial copies: prefixes, substrings and high word overlap, so "Hmph. That one hits harder than it looks." is caught even when the example ends with "Good.".
+- **Direct answers to casual chat:** the prompt now tells mates to answer what the player actually said (greetings and casual questions) instead of drifting into dramatic talk about journeys or the road ahead.
+- **No silent action-only replies to player speech:** when a reply to direct player chat (party or group chain) or to a guest's player conversation comes back as only `*actions*`, the model is asked once more for a short spoken reply. Emote reactions can still be action-only.
+
 ## v4.2.2 (2026-12-18)
 - **Narration fixes:** accept any verb in `*I ...*` rewrites, auto-prepend speaker name on verb-first `*actions*`, bump default `max_per_reply` to 2, catch/merge un-asterisked third-person narration fragments, and retry with plain speech instead of falling back to "Hm?".
 - **Main-window narration:** switch default `narration.other_mode` from `121` to `7` (emote colour in main window) and add `/sc narration window party|log`.

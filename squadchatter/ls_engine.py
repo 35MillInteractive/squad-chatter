@@ -269,7 +269,7 @@ class Linkshell:
             "Likes: %s. Dislikes: %s." % (", ".join(d.get("likes", [])), ", ".join(d.get("dislikes", []))),
             m.describe_interests(),
             "Mood: %s." % mood,
-            "Example lines in this voice: " + " | ".join(d.get("voice_examples", [])[:4]),
+            "Use your own fresh words for every reply. Never recite catchphrases or stock lines.",
             self.h.STYLE_GUIDE[st],
         ]
         notes = d.get("notes") or []
@@ -291,6 +291,14 @@ class Linkshell:
                 self.b.log("LS AI failed: %s" % e)
                 raw = None
             lines = self.b.clean_reply(m, raw) if raw else []
+            if lines and self.b._is_parroted_reply(m, lines) == "example":
+                self.b.log("(LS: rejected example copy from %s) %s" % (m.name, " / ".join(lines)))
+                try:
+                    raw2 = self.b.llm.chat(self.ls_messages(m, situation + " Answer in your own fresh words; do not recite stock lines."))
+                except Exception:
+                    raw2 = None
+                lines2 = self.b.clean_reply(m, raw2) if raw2 else []
+                lines = lines2 if (lines2 and self.b._is_parroted_reply(m, lines2) != "example") else []
             if lines:
                 return lines[:max_lines]
         t = self.canned(m, canned_key)
