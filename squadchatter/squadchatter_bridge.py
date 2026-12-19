@@ -29,7 +29,7 @@ import traceback
 import urllib.error
 import urllib.request
 
-VERSION = "4.2.4"
+VERSION = "4.2.5"
 
 # --------------------------------------------------------------------------- paths
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -79,7 +79,7 @@ DEFAULT_CONFIG = {
     "player_name": "",
     "player_desc": "",
     "ollama": {"url": "http://localhost:11434", "model": "llama3.2:3b", "keep_alive": "30m", "think": False,
-               "num_predict": 120, "num_ctx": 8192, "temperature": 0.8, "timeout_seconds": 60},
+               "num_predict": 120, "num_ctx": 8192, "temperature": 0.65, "timeout_seconds": 60},
     "chance": 35, "chime_chance": 25, "max_chimes": 1, "ambient_cooldown_seconds": 8,
     "idle_chatter_seconds": 300, "max_reply_chars": 100, "max_reply_lines": 2,
     "reply_delay_seconds": 1.0, "scene_line_gap_seconds": 2.5, "scene_quiet_seconds": 8,
@@ -601,6 +601,20 @@ def salvage_clause(sent):
     return None
 
 
+SENTENCE_LINE_CHARS = 120   # v4.2.5: one sentence stays on one chat line up to here
+
+
+def sentence_limit(maxc, cfg=None):
+    """v4.2.5: limit for keeping a single sentence whole (at least maxc)."""
+    lim = SENTENCE_LINE_CHARS
+    if cfg:
+        try:
+            lim = int(cfg.get("sentence_line_chars", SENTENCE_LINE_CHARS))
+        except (TypeError, ValueError):
+            pass
+    return max(int(maxc), lim)
+
+
 def split_long(sent, maxc):
     """Split one over-long sentence into lines <= maxc at clause boundaries (no truncation, no ellipsis)."""
     out = []
@@ -626,7 +640,7 @@ def split_long(sent, maxc):
     return out
 
 
-def finalize_reply(text, maxc, maxl, truncated=False):
+def finalize_reply(text, maxc, maxl, truncated=False, sent_max=None):
     """Model text -> chat lines: whole sentences only, packed to <= maxc chars, split at sentence/clause boundaries, at most maxl lines."""
     sents = split_sentences(text)
     if not sents:
@@ -659,7 +673,7 @@ def finalize_reply(text, maxc, maxl, truncated=False):
             sents = [fixed]
     lines, cur = [], ""
     for sent in sents:
-        pieces = split_long(sent, maxc)
+        pieces = split_long(sent, sent_max or maxc)
         if len(pieces) == 1:
             if cur and len(cur) + 1 + len(pieces[0]) <= maxc:
                 cur += " " + pieces[0]
@@ -1206,6 +1220,15 @@ class Bridge:
         import textwrap
         return textwrap.wrap(ascii_chat(text), width) or []
 
+    def beat_gap(self, lines, i, gap):
+        """v4.2.5: a spoken line and its paired action from the same reply follow each other closely."""
+        if i > 0 and isinstance(lines[i], narration.Action) != isinstance(lines[i - 1], narration.Action):
+            try:
+                return float(self.cfg.get("beat_pair_gap_seconds", 0.8))
+            except (TypeError, ValueError):
+                return 0.8
+        return gap
+
     def speak(self, member_name, text, gap=None, is_member=True):
         """Queue a line to appear after the current speech finishes."""
         cfgd = self.cfg
@@ -1416,7 +1439,7 @@ class Bridge:
             return None
         w, canon = self.guest_weight(g, player_involved)
         for i, l in enumerate(lines):
-            self.speak(g.name, l, gap=self.cfg["reply_delay_seconds"] + (0.04 * len(l)) + (1.5 if i else 0.0), is_member=False)
+            self.speak(g.name, l, gap=self.beat_gap(lines, i, self.cfg["reply_delay_seconds"] + (0.04 * len(l)) + (1.5 if i else 0.0)), is_member=False)
             self.mem.add(g.name, l, w, canon, "guest")
         g.last_touch = now()
         return lines
@@ -1886,14 +1909,14 @@ class Bridge:
         parts = list(self.action_parts(m, text))
         if not any(isinstance(p, narration.Action) for p in parts):
             plain = " ".join(parts)
-            return self._trim_self_qa(finalize_reply(plain, width, maximum, truncated)) if plain else []
+            return self._trim_self_qa(finalize_reply(plain, width, maximum, truncated, sentence_limit(width, self.cfg))) if plain else []
         result, speech = [], []
         for part in parts + [None]:
             if part is not None and not isinstance(part, narration.Action):
                 speech.append(part)
                 continue
             if speech and maximum > 0:
-                lines = self._trim_self_qa(finalize_reply(" ".join(speech), width, maximum, truncated and part is None))
+                lines = self._trim_self_qa(finalize_reply(" ".join(speech), width, maximum, truncated and part is None, sentence_limit(width, self.cfg)))
                 result.extend(lines)
                 maximum -= len(lines)
                 speech.clear()
@@ -1956,6 +1979,7 @@ class Bridge:
                 if self._overlaps_example(sent, examples):
                     return "example"
         repeats = set()
+        last_own = self._last_own_spoken(m)
         entries = getattr(getattr(self, "mem", None), "entries", None) or []
         recent = 0
         for e in reversed(entries):
@@ -1973,7 +1997,28 @@ class Bridge:
             n = self._norm_parrot(l)
             if len(n) >= 8 and n in repeats:
                 return "repeat"
+        if self._echoes_opening(spoken, last_own):
+            return "repeat"
         return None
+
+    def _last_own_spoken(self, m):
+        entries = getattr(getattr(self, "mem", None), "entries", None) or []
+        for e in reversed(entries):
+            ewho = e.get("who", "") if isinstance(e, dict) else getattr(e, "who", "")
+            ekind = e.get("kind", "") if isinstance(e, dict) else getattr(e, "kind", "")
+            etext = e.get("text", "") if isinstance(e, dict) else getattr(e, "text", "")
+            if str(ewho).lower() == m.name.lower() and ekind in ("squad", "guest"):
+                return str(etext)
+        return ""
+
+    def _echoes_opening(self, spoken, last_own):
+        """v4.2.5: True when the reply opens with the same 3+ word phrase as this mate's previous line
+        (e.g. "Don't need to look for you..." then "Don't need to, actually.")."""
+        if not spoken or not last_own:
+            return False
+        a = self._norm_parrot(spoken[0]).split()
+        b = self._norm_parrot(last_own).split()
+        return len(a) >= 3 and len(b) >= 3 and a[:3] == b[:3]
 
     @staticmethod
     def _action_only(lines):
@@ -2034,7 +2079,7 @@ class Bridge:
         if not speak:
             return lines
         for i, l in enumerate(lines):
-            self.speak(m.name, l, gap=self.cfg["reply_delay_seconds"] + (0.04 * len(l)) + (1.5 if i else 0.0))
+            self.speak(m.name, l, gap=self.beat_gap(lines, i, self.cfg["reply_delay_seconds"] + (0.04 * len(l)) + (1.5 if i else 0.0)))
             self.mem.add(m.name, l, weight, player_flag, "squad")
         return lines
 
@@ -2547,7 +2592,7 @@ class Bridge:
                 lines = None
             if lines:
                 for i, l in enumerate(lines):
-                    self.speak(m.name, l, gap=self.cfg["reply_delay_seconds"] + (0.04 * len(l)) + (1.5 if i else 0.0))
+                    self.speak(m.name, l, gap=self.beat_gap(lines, i, self.cfg["reply_delay_seconds"] + (0.04 * len(l)) + (1.5 if i else 0.0)))
                     self.mem.add(m.name, l, self.w("w_reply_to_player"), True, "squad")
             if lines:
                 last_line, last_m = lines[-1], m
@@ -2845,7 +2890,7 @@ class Bridge:
         if style in ("text", "both"):
             use = lines or [canned]
             for i, l in enumerate(use[:1] if fighting else use):
-                self.speak(target.name, l, gap=self.cfg["reply_delay_seconds"] + (1.5 if i else 0.0))
+                self.speak(target.name, l, gap=self.beat_gap(use, i, self.cfg["reply_delay_seconds"] + (1.5 if i else 0.0)))
                 self.mem.add(target.name, l, self.w("w_reply_to_player"), True, "squad")
             spoke = True
         want_emote = style == "emote" or (style == "both" and not fighting and self.rng.random() * 100 < float(ec.get("emote_line_chance", 60)))
@@ -3009,7 +3054,7 @@ class Bridge:
                 continue
             for j, l in enumerate(lines):
                 gap = (self.cfg["reply_delay_seconds"] + 0.04 * len(l)) if (i == 0 and j == 0) else (self.rng.uniform(lo, hi) if j == 0 else 1.5)
-                self.speak(m.name, l, gap=gap)
+                self.speak(m.name, l, gap=self.beat_gap(lines, j, gap))
                 self.mem.add(m.name, l, self.w("w_reply_to_player"), True, "squad")
             last_speaker = m.name
             distinct_speakers.add(m.name.lower())

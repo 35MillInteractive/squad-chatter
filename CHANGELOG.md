@@ -1,5 +1,10 @@
 # SquadChatter changelog
 
+## v4.2.5 (2026-12-18)
+- **Steadier replies:** default `ollama.temperature` is now 0.65 (was 0.8). A reply that opens with the same three words as that mate's previous line is retried once in fresh words.
+- **No comma splits:** a single sentence stays on one chat line up to `sentence_line_chars` (120) characters, even when `max_reply_chars` is 100. Only a sentence longer than that is split, at a comma or space. Separate sentences still break at sentence ends.
+- **Paired action timing:** a spoken line and its action from the same reply now follow each other after `beat_pair_gap_seconds` (0.8 s) instead of about 5-7 s.
+
 ## v4.2.4 (2026-12-18)
 - **Post-cutscene banter:** detects cutscene start/end from the player's event status, remembers NPC dialogue and mission/quest/key item/rank/title updates, then after a short random delay (`delay_min_seconds` 6 to `delay_max_seconds` 9) one summoned squad mate may react using that context. A new cutscene cancels a pending reaction, so chained scenes get one reaction after the last. Config: `cutscene_banter` (`enabled`, `chance` 0.35, `mission_chance` 0.85, `cooldown_seconds` 100).
 - **Quiet during cutscenes:** squad, guest, narration and linkshell lines are not printed while a cutscene is running; NPC dialogue and progress lines are still captured.

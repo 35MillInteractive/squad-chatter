@@ -39,7 +39,7 @@ Local model. Nothing here is an account or a remote key.
 | `keep_alive` | `30m` | How long Ollama keeps the model loaded. |
 | `num_predict` | `120` | Max tokens for one reply. 120 is enough for one or two sentences. |
 | `num_ctx` | `8192` | Context window size passed to Ollama so long backstories do not clip the character sheet. |
-| `temperature` | `0.8` | Higher is more varied. |
+| `temperature` | `0.65` | Higher is more varied. |
 | `timeout_seconds` | `60` | Give up on a request after this. |
 | `think` | `false` | Sent to Ollama. Leave false for thinking models such as qwen3, or the reply can come back empty. `<think>...</think>` blocks are stripped either way. |
 
