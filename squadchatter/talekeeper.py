@@ -101,6 +101,7 @@ class StoryLog:
         self.done_q = {}         # area -> set(ids)
         self.recent = []         # [(ts, 'mission'|'quest', area, id)] newly completed since we started watching
         self.seen = False
+        self.extra = {}          # v4.2.6: extra read-only facts (e.g. boarding_permit, chat progress notes)
         self.load()
 
     # ---- persistence
@@ -116,11 +117,13 @@ class StoryLog:
         self.done_q = {k: set(v) for k, v in (d.get("done_q") or {}).items()}
         self.recent = [tuple(x) for x in (d.get("recent") or [])][-40:]
         self.seen = bool(d.get("seen", True))
+        self.extra = {k: v for k, v in d.items() if k not in ("nation", "cur_m", "seen", "done_m", "cur_q", "done_q", "recent")}
 
     def save(self):
         d = {"nation": self.nation, "cur_m": self.cur_m, "seen": self.seen,
              "done_m": {k: sorted(v) for k, v in self.done_m.items()}, "cur_q": {k: sorted(v) for k, v in self.cur_q.items()},
              "done_q": {k: sorted(v) for k, v in self.done_q.items()}, "recent": self.recent[-40:]}
+        d.update(self.extra)
         try:
             os.makedirs(os.path.dirname(self.path), exist_ok=True)
             tmp = self.path + ".tmp"

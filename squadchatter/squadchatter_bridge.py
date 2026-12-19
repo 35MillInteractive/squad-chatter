@@ -29,7 +29,7 @@ import traceback
 import urllib.error
 import urllib.request
 
-VERSION = "4.2.5"
+VERSION = "4.2.6"
 
 # --------------------------------------------------------------------------- paths
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -77,7 +77,8 @@ DEFAULT_CONFIG = {
                  "tp_ready_delay": 1.5, "burst_followup_seconds": 2.5, "player_ws": []},
     "linkshell": dict(ls_engine.DEFAULTS) if ls_engine else {"enabled": False},
     "player_name": "",
-    "player_desc": "",
+    "player_desc": "", "player_pronouns": "",
+    "_player_pronouns": "v4.2.6: pronouns for the player's character: \"\" = auto from the character's race, or \"he/him\", \"she/her\", \"they/them\". Change in game with /sc pronouns he|she|they|auto.",
     "ollama": {"url": "http://localhost:11434", "model": "llama3.2:3b", "keep_alive": "30m", "think": False,
                "num_predict": 120, "num_ctx": 8192, "temperature": 0.65, "timeout_seconds": 60},
     "chance": 35, "chime_chance": 25, "max_chimes": 1, "ambient_cooldown_seconds": 8,
@@ -856,12 +857,21 @@ class Memory:
             return None
         key = "\n".join("- " + e[3] for e in high[-25:])
         flavor = "\n".join("- " + e[3] for e in amb)
-        prompt = ("Write 2-3 plain sentences for a 'Previously on...' recap of an Final Fantasy XI-style adventure. "
+        extra = ""
+        try:
+            extra = self.summary_context() if callable(getattr(self, "summary_context", None)) else ""
+        except Exception:
+            extra = ""
+        prompt = ("Write 2-3 plain sentences for a 'Previously on...' recap of a Final Fantasy XI-style adventure. "
                   "Use ONLY the KEY EVENTS below: things the player said, did, or was directly involved in. "
+                  "Record concrete events: where the party went (zones), what they did or fought, and any mission or quest progress. "
                   "The FLAVOR lines are idle banter between squad mates: do NOT turn them into plot, new facts, names or places. "
-                  "At most mention one flavor detail as tone. Do not invent anything.\n\nKEY EVENTS:\n%s\n\nFLAVOR (not plot):\n%s\n"
+                  "Do not describe moods, demeanor or personality, and never turn one joke or snarky line into a lasting trait. "
+                  "Do not invent anything. Do not start with a heading like 'Here is a recap'.\n"
+                  + (extra + "\n" if extra else "") +
+                  "\nKEY EVENTS:\n%s\n\nFLAVOR (not plot):\n%s\n"
                   % (key, flavor or "(none)"))
-        out = self.llm.chat([{"role": "system", "content": "You write short, faithful story recaps."},
+        out = self.llm.chat([{"role": "system", "content": "You write short, faithful, factual story recaps."},
                              {"role": "user", "content": prompt}], num_predict=140, quiet=True)
         if not out:
             return None
@@ -1095,6 +1105,7 @@ class Bridge:
         self.enabled = True
         self.llm = LLM(lambda: self.cfg, self.say_sys)
         self.mem = Memory(lambda: self.cfg, self.state, self.llm)
+        self.mem.summary_context = self.summary_context
         self.events = queue.Queue()
         self.sched = []
         self.sched_seq = 0
@@ -1724,7 +1735,11 @@ class Bridge:
     def build_messages(self, m, situation, topics=False):
         d = m.data
         mc = self.cfg["memory"]
-        world = self.world_text()[: int(mc["world_chars"])]
+        world = self.world_text()
+        altonis_on = bool(self.packs and self.packs.active("altonis")) if getattr(self, "packs", None) else False
+        if altonis_on:
+            world = self.filter_altonis_world(world)
+        world = world[: int(mc["world_chars"])]
         recap = self.mem.recap_text()
         notes = self.mem.notes_text()
         important, banter = self.mem.context(self.who_label)
@@ -1813,13 +1828,160 @@ class Bridge:
             if prog:
                 system += "\n\n" + prog
             loc = self.director.zone_block(self.zone_name or "", self.weather_id, self.vtime) or loc
-        user = presence + "\n(%s is the player's character: %s)\n%s\n" % (self.player, self.player_info, ("LOCATION: " + loc) if not loc.startswith("ZONE:") else loc)
+        user = presence + "\n(%s is the player's character: %s)\n%s\n%s\n" % (self.player, self.player_info, self.pronoun_line(), ("LOCATION: " + loc) if not loc.startswith("ZONE:") else loc)
+        obj = self.objective_line()
+        if obj:
+            user += obj + "\n"
+        if altonis_on:
+            user += "ALTONIS:\n" + self.altonis_guidance() + "\n"
         if important:
             user += "RECENT (important):\n" + "\n".join(important) + "\n"
         if banter:
             user += "BACKGROUND BANTER (flavor only, not plot):\n" + "\n".join(banter) + "\n"
         user += "\nNOW: %s\nReply as %s:" % (situation, m.name)
         return [{"role": "system", "content": system}, {"role": "user", "content": user}]
+
+    # ---- v4.2.6: player pronouns, live mission/quest objective, Port Altonis gating
+    RACE_PRONOUNS = {1: "he/him", 2: "she/her", 3: "he/him", 4: "she/her", 5: "he/him", 6: "she/her", 7: "she/her", 8: "he/him"}
+    PRONOUN_WORDS = {
+        "he/him": ("he", "him", "his", ("she", "her", "hers", "herself")),
+        "she/her": ("she", "her", "her", ("he", "him", "his", "himself")),
+        "they/them": ("they", "them", "their", ("he", "she", "him", "his", "her", "hers")),
+    }
+    ALTONIS_ZONES = {214, 199, 219}          # Port Altonis (residential 214), Celcius deck (199), Celcius pirate sailing (219)
+    HARBOR_ZONES = {248, 249}                # Selbina, Mhaura
+    BOARDING_PERMIT_KI = 781                 # xi.keyItem.BOARDING_PERMIT: Altonis passage to Port Altonis needs it
+
+    @staticmethod
+    def normalize_pronouns(v):
+        v = str(v or "").strip().lower().replace(" ", "")
+        return {"he": "he/him", "him": "he/him", "he/him": "he/him", "male": "he/him", "m": "he/him",
+                "she": "she/her", "her": "she/her", "she/her": "she/her", "female": "she/her", "f": "she/her",
+                "they": "they/them", "them": "they/them", "they/them": "they/them"}.get(v, "")
+
+    def player_pronouns(self):
+        """Explicit config wins; otherwise infer from the FFXI race id the addon reported. '' = unknown."""
+        explicit = self.normalize_pronouns(self.cfg.get("player_pronouns", ""))
+        if explicit:
+            return explicit
+        try:
+            return self.RACE_PRONOUNS.get(int(getattr(self, "player_race", 0) or 0), "")
+        except (TypeError, ValueError):
+            return ""
+
+    def pronoun_line(self):
+        p = self.player_pronouns()
+        name = self.player or "the player"
+        if not p:
+            return "Player: %s (the player's character; refer to %s by name)." % (name, name)
+        subj, obj, poss, wrong = self.PRONOUN_WORDS[p]
+        return ("Player: %s (%s - always refer to %s as %s/%s/%s, never %s)."
+                % (name, p, name, subj, obj, poss, "/".join(wrong)))
+
+    def note_boarding_permit(self, value, how=""):
+        sl = getattr(self, "story_log", None)
+        if sl is None:
+            return
+        val = bool(value) if not isinstance(value, str) else value.strip().lower() in ("1", "true", "yes")
+        if sl.extra.get("boarding_permit") != val:
+            sl.extra["boarding_permit"] = val
+            sl.save()
+            log("progress: Boarding Permit %s (%s)" % ("held" if val else "not held", how))
+
+    def note_progress_chat(self, text):
+        """Chat supplement: key item / mission / quest system lines update the live picture right away."""
+        t = str(text or "").strip()
+        low = t.lower()
+        if not t:
+            return
+        if "boarding permit" in low and ("key item" in low or "obtain" in low):
+            self.note_boarding_permit(True, "chat")
+        sl = getattr(self, "story_log", None)
+        if sl is None:
+            return
+        notes = list(sl.extra.get("chat_progress") or [])
+        if any(k in low for k in ("mission", "quest", "key item", "rank")) and t not in notes:
+            notes.append(t[:160])
+            sl.extra["chat_progress"] = notes[-6:]
+            sl.save()
+
+    def boarding_permit(self):
+        sl = getattr(self, "story_log", None)
+        return bool(sl is not None and sl.extra.get("boarding_permit"))
+
+    def objective_line(self):
+        sl = getattr(self, "story_log", None)
+        if sl is None:
+            return ""
+        bits = []
+        try:
+            ms = sl.current_missions()
+            qs = sl.current_quests(3)
+        except Exception:
+            ms, qs = [], []
+        if ms:
+            bits.append("mission " + ", ".join('"%s"' % x for x in ms))
+        if qs:
+            bits.append("quest " + ", ".join('"%s"' % x for x in qs))
+        recent = [x for x in (sl.extra.get("chat_progress") or []) if x][-2:]
+        line = "Active mission / objective: " + ("; ".join(bits) if bits else "none known")
+        if recent:
+            line += ". Recent progress: " + " | ".join(recent)
+        if sl.extra.get("boarding_permit") is True:
+            line += ". %s holds a Boarding Permit (passage to Port Altonis)." % (self.player or "The player")
+        return line + "." if not line.endswith(".") else line
+
+    def _zone_id_int(self):
+        try:
+            return int(getattr(self, "zone_id", None))
+        except (TypeError, ValueError):
+            return None
+
+    def in_altonis(self):
+        z = (self.zone_name or "").lower()
+        return self._zone_id_int() in self.ALTONIS_ZONES or "altonis" in z or "celcius" in z
+
+    def near_harbor(self):
+        z = (self.zone_name or "").lower()
+        return self._zone_id_int() in self.HARBOR_ZONES or "selbina" in z or "mhaura" in z
+
+    def altonis_guidance(self):
+        """Gating text for Altonis lore: Port Altonis only after the Boarding Permit (or while there); Celcius only near the harbors."""
+        here = self.in_altonis()
+        permit = self.boarding_permit()
+        out = []
+        if not (permit or here):
+            out.append("The player has not earned passage to Port Altonis yet: do not suggest, plan or steer the party toward Port Altonis.")
+        if not (here or self.near_harbor()):
+            out.append("Do not bring up the ship Celcius here; it only comes up casually in or around Selbina, Mhaura or Port Altonis.")
+        out.append("Stay grounded in the party's current zone (%s) and the active mission or quest; do not steer them to unrelated places."
+                   % (self.zone_name or "unknown"))
+        return "\n".join("- " + x for x in out)
+
+    def filter_altonis_world(self, world):
+        here = self.in_altonis()
+        permit = self.boarding_permit()
+        harbor_ok = here or self.near_harbor()
+        kept = []
+        for line in world.splitlines():
+            low = line.lower()
+            if "port altonis" in low and not (permit or here):
+                if harbor_ok and "celcius" in low:
+                    kept.append("- The ship Celcius sails from Selbina.")
+                continue
+            if "celcius" in low and not harbor_ok:
+                continue
+            kept.append(line)
+        return "\n".join(kept)
+
+    def summary_context(self):
+        parts = [self.pronoun_line()]
+        obj = self.objective_line()
+        if obj:
+            parts.append(obj)
+        if self.zone_name:
+            parts.append("Current zone: %s." % self.zone_name)
+        return "\n".join(parts)
 
     # ---- v3.4: never speak to a mate who is not here
     def absent_vocative_patterns(self):
@@ -2309,6 +2471,13 @@ class Bridge:
                 self.party_seen = True
             self.zone_id = ev.get("id")
             self.zone_name = ev.get("name") or ZONES.get(self.zone_id, "") or ""
+            if ev.get("race") is not None:
+                try:
+                    self.player_race = int(ev.get("race"))
+                except (TypeError, ValueError):
+                    pass
+            if ev.get("boarding_permit") is not None:
+                self.note_boarding_permit(ev.get("boarding_permit"), "hello")
             log("hello: player=%s %s zone=%s party=%s" % (self.player, self.player_info, self.zone_name, self.party))
             self.pack_runtime(zone_name=self.zone_name)
             self.forever_live(ev.get("info"))
@@ -2430,6 +2599,10 @@ class Bridge:
             self.on_cutscene(str(ev.get("state", "")))
         elif t == "sysline":
             self.cs_note_progress(ev.get("text", ""))
+            self.note_progress_chat(ev.get("text", ""))
+        elif t == "progress":
+            if ev.get("boarding_permit") is not None:
+                self.note_boarding_permit(ev.get("boarding_permit"), "memory")
         elif t == "combat":
             self.in_fight = ev.get("state") != "idle"
             if self.ls:
@@ -3228,6 +3401,22 @@ class Bridge:
                 self.cmd_emotes(rest)
             elif verb == "story":
                 self.cmd_story(rest)
+            elif verb == "pronouns":
+                want = (rest or "").strip().lower()
+                if want in ("auto", "race", ""):
+                    if want:
+                        self.cfg["player_pronouns"] = ""
+                        self.save_cfg_key("player_pronouns", "")
+                elif self.normalize_pronouns(want):
+                    self.cfg["player_pronouns"] = self.normalize_pronouns(want)
+                    self.save_cfg_key("player_pronouns", self.cfg["player_pronouns"])
+                else:
+                    S("Usage: /sc pronouns he|she|they|auto")
+                    return
+                S("Player pronouns: %s%s" % (self.player_pronouns() or "unknown", "" if self.cfg.get("player_pronouns") else " (auto from race)"))
+                obj = self.objective_line()
+                if obj:
+                    S(obj)
             elif verb == "status":
                 S("Mode %s | model %s | Ollama %s | members: %s" % (
                     self.mode(), self.cfg["ollama"]["model"],

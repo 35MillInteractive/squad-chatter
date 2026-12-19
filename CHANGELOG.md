@@ -1,5 +1,12 @@
 # SquadChatter changelog
 
+## v4.2.6 (2026-12-19)
+- **Live mission tracking:** the add-on reads the Boarding Permit key item and the player's race from Ashita memory (read-only), alongside the existing quest/mission log packets and chat lines. Progress is saved in `story/progress.json`, and prompts now include an `Active mission / objective:` line.
+- **Port Altonis gating:** before the player has the Boarding Permit, Port Altonis is left out of the world notes unless the party is there. The Celcius is only mentioned in or around Selbina, Mhaura or Port Altonis. Mates stay grounded in the current zone and active mission.
+- **Player pronouns:** `player_pronouns` in config.json (`""` = auto from race, or `he/him`, `she/her`, `they/them`) and `/sc pronouns he|she|they|auto`. Dialogue and auto-summary prompts state the player's pronouns explicitly.
+- **Cleaner auto-summaries:** the summarizer records concrete events, zones and mission/quest progress, and does not invent moods or lasting personality traits.
+- **Narration polish:** un-asterisked first-person gestures such as "I shoot him a look..." become action lines, and unpaired quotation marks are removed from spoken lines.
+
 ## v4.2.5 (2026-12-18)
 - **Steadier replies:** default `ollama.temperature` is now 0.65 (was 0.8). A reply that opens with the same three words as that mate's previous line is retried once in fresh words.
 - **No comma splits:** a single sentence stays on one chat line up to `sentence_line_chars` (120) characters, even when `max_reply_chars` is 100. Only a sentence longer than that is split, at a comma or space. Separate sentences still break at sentence ends.

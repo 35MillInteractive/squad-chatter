@@ -54,6 +54,8 @@
   "player_name": "",
   "_player_name": "Leave empty. The addon reads your character name from the game. This is only a fallback if that read fails.",
   "player_desc": "",
+  "player_pronouns": "",
+  "_player_pronouns": "v4.2.6: pronouns for the player's character: empty = auto from the character's race, or he/him, she/her, they/them. Change in game with /sc pronouns he|she|they|auto.",
   "ollama": {
     "url": "http://localhost:11434",
     "model": "llama3.2:3b",

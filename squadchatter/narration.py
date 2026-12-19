@@ -150,6 +150,25 @@ def _is_narration_fragment(raw, after_action):
     return False
 
 
+FP_GESTURE = re.compile(
+    r"^I\s+(?:shoot|shot|give|gave|throw|threw|cast|roll|rolled|raise|raised|narrow|narrowed|fix|fixed|level|leveled)\b"
+    r"[^.?!]*\b(?:look|glance|glare|stare|eye|eyes|eyebrow|brow)\b", re.I)
+
+
+def is_first_person_gesture(sentence):
+    """v4.2.6: un-asterisked first-person action like "I shoot him a look, as if to stop with the grinning, Kade." """
+    s = sentence.strip()
+    return bool(FP_GESTURE.match(s)) and "?" not in s and '"' not in s
+
+
+def strip_stray_quotes(s):
+    """v4.2.6: drop an unpaired straight quote left inside a spoken line."""
+    if s.count('"') % 2 == 1:
+        s = s.replace('"', "")
+    s = s.replace("\u201c", "").replace("\u201d", "") if (s.count("\u201c") + s.count("\u201d")) % 2 == 1 else s
+    return re.sub(r"\s{2,}", " ", s).strip()
+
+
 def parts(text, speaker, player, sheet, names, settings, split_sentences, log, scripted=False):
     """Yield str or Action in source order. A multi-actor beat uses one action allowance."""
     valid = {n.lower(): n for n in [speaker, player, *names]
@@ -292,6 +311,16 @@ def parts(text, speaker, player, sheet, names, settings, split_sentences, log, s
             if not marked and _is_narration_fragment(raw, bool(out and isinstance(out[-1], Action))):
                 log("(dropped narration fragment) " + raw)
                 continue
+            if not marked and not scripted and settings["enabled"] and is_first_person_gesture(raw):
+                line = render(raw.strip().rstrip(".!"), True)
+                if line and allowed:
+                    if line[-1] not in ".!?":
+                        line += "."
+                    log("(rewrote un-asterisked first-person action) " + raw + " -> " + line)
+                    mine = player and line.lower().startswith((player.lower() + " ", player.lower() + "'s "))
+                    out.append(Action(line, "act_you" if mine else "act_other"))
+                    allowed -= 1
+                    continue
             lead = LEAD.search(raw)
             base = raw[:lead.start()] if lead else raw
             clauses = two.split(base)
@@ -323,4 +352,11 @@ def parts(text, speaker, player, sheet, names, settings, split_sentences, log, s
                 if speech:
                     out.append(speech)
     for item in out:
+        if not isinstance(item, Action):
+            cleaned = strip_stray_quotes(item)
+            if cleaned != item:
+                log("(removed stray quote) " + item + " -> " + cleaned)
+            item = cleaned
+            if not item:
+                continue
         yield item

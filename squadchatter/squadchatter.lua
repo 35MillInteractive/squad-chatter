@@ -14,7 +14,7 @@
 
 addon.name    = 'squadchatter';
 addon.author  = 'Eric Tapia / 35 Mill Interactive';
-addon.version = '4.2.5';
+addon.version = '4.2.6';
 addon.desc    = 'Extras pack for XI Forever 0.4.22 squad chat: linkshell, guests, scenes. Party lines stay with Forever when its squad chat is on.';
 addon.link    = '';
 
@@ -233,13 +233,43 @@ local function party_info()
     return info;
 end
 
+-- v4.2.6: read-only player facts from Ashita memory: race (for default pronouns) and the Boarding Permit key item (781).
+local BOARDING_PERMIT_KI = 781;
+local function player_race()
+    local race = nil;
+    pcall(function ()
+        local idx = AshitaCore:GetMemoryManager():GetParty():GetMemberTargetIndex(0);
+        race = AshitaCore:GetMemoryManager():GetEntity():GetRace(idx);
+    end);
+    if type(race) ~= 'number' or race < 1 or race > 8 then return nil; end
+    return race;
+end
+
+local function has_boarding_permit()
+    local v = nil;
+    pcall(function () v = AshitaCore:GetMemoryManager():GetPlayer():HasKeyItem(BOARDING_PERMIT_KI); end);
+    if v == nil then return nil; end
+    return (v == true or v == 1);
+end
+
+-- Poll the Boarding Permit and tell the bridge when it changes (read-only; no database).
+function poll_progress()
+    local have = has_boarding_permit();
+    if have ~= nil and have ~= sc.permit_last then
+        sc.permit_last = have;
+        send({ t = 'progress', boarding_permit = have });
+    end
+end
+
 local function send_hello()
     local pname = player_name();
     if pname == nil then return false; end
     local job, lvl = player_info();
     local zid = nil;
     pcall(function () zid = AshitaCore:GetMemoryManager():GetParty():GetMemberZone(0); end);
-    send({ t = 'hello', player = pname, job = job, level = lvl, id = zid, name = zid and zone_name(zid) or nil, party = party_list(), info = party_info() });
+    local permit = has_boarding_permit();
+    sc.permit_last = permit;
+    send({ t = 'hello', player = pname, job = job, level = lvl, id = zid, name = zid and zone_name(zid) or nil, party = party_list(), info = party_info(), race = player_race(), boarding_permit = permit });
     sc.hello_sent = true;
     return true;
 end
@@ -818,6 +848,10 @@ ashita.events.register('d3d_present', 'squadchatter_present', function ()
         sc.last_cutscene_poll = now;
         pcall(poll_cutscene);
     end
+    if now - (sc.last_progress_poll or 0) >= 3.0 then
+        sc.last_progress_poll = now;
+        pcall(poll_progress);
+    end
 
     if now - sc.last_guest >= 1.0 then
         sc.last_guest = now;
@@ -859,6 +893,7 @@ local HELP = {
     '/sc emotes on|off|test    squad & guests react to your emotes (/wave, /bow, /em ...)',
     '/sc guests | /sc guest add [name] | /sc guest drop <name>   NPC/bot guests (no name = target)',
     '/sc story  |  /sc story add <text>   show the story focus  |  add a line to your own story (canon)',
+    '/sc pronouns he|she|they|auto   pronouns the squad uses for your character (auto = from race)',
     '/sc enable|disable <name> /sc status /sc reload /sc on|off /sc debug',
 };
 
