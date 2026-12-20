@@ -10,6 +10,21 @@
   "_mode": "ai = the local model drives dialogue and story beats | script = only your hand-written scenes in story\\scripts | mixed = scenes play when triggered, AI fills the gaps",
   "style": "fantasy",
   "_style": "fantasy = in-character high-fantasy RP (v1 behaviour) | mmo = casual fellow-player banter (pulls, TP, gear, drops, camp NMs, leveling spots; lol/gj sparingly) | mixed = fantasy voice with occasional player-style remarks. A squad sheet or guest sheet can override with its own \"style\". Change in game: /sc style <style>",
+  "nearby_mobs_radius": 35,
+  "nearby_mobs_enabled": true,
+  "nearby_mobs_stale_seconds": 20,
+  "_nearby_mobs": "v4.2.7: the addon scans living monsters around you (read-only) so the squad only talks about mobs that are really there. nearby_mobs_radius: yalms, 10-50 (default 35). The list is forgotten on a zone change or after nearby_mobs_stale_seconds without an update.",
+  "tallies": {
+    "enabled": true,
+    "announce": true,
+    "_help": "v4.2.7: squad notebook tallies saved in story\\tallies.json. Ask a mate in chat, e.g. 'Rino, track how many Quadav we kill in your notebook', or use /sc track <label> [mate]. Kill tallies count defeats from the chat log; other tallies are updated by talking, e.g. 'add 1 to the crystal count'. announce: print a short system line when a tally changes."
+  },
+  "skillchains": {
+    "include_player": true,
+    "exclude_mates": [],
+    "exclude_caster_jobs": true,
+    "_help": "v4.2.7: who can be named as a skillchain partner. include_player: suggest chains between you (your equipped main-hand weapon) and a melee mate. exclude_mates: mate names left out of suggestions. exclude_caster_jobs: leave out WHM/BLM/SMN/BRD/SCH/GEO and healer/caster/mage roles. In game: /sc sc player on|off, /sc sc exclude <mate> on|off."
+  },
   "callouts": {
     "_help": "Skillchain callouts (v3). Text-only party lines, built from templates in data\\callout_templates.json - NO Ollama, so they are instant. Change in game: /sc sc off|minimal|normal|full. off = silent | minimal = skillchain + burst lines | normal = + 'TP ready' and opener/closer tips | full = + every weapon skill and burst reminders. Per member: squad\\<name>.json -> callouts.enabled false (or /sc sc mute <name>).",
     "verbosity": "normal",

@@ -27,6 +27,10 @@ JOB_WEAPON_GUESS = {
     "DNC": "dagger",
 }
 CASTER_JOBS = ("BLM", "RDM", "WHM", "SCH", "SMN", "BLU", "BRD", "NIN", "DRK", "GEO")
+# v4.2.7: backline jobs that are left out of skillchain partner suggestions by default.
+BACKLINE_SC_JOBS = ("WHM", "BLM", "SMN", "BRD", "SCH", "GEO")
+BACKLINE_ROLES = ("healer", "caster", "mage", "backline", "support mage")
+SC_DEFAULTS = {"include_player": True, "exclude_mates": [], "exclude_caster_jobs": True}
 WEAPON_ALIASES = {
     "h2h": "hand_to_hand", "hth": "hand_to_hand", "handtohand": "hand_to_hand", "hand_to_hand": "hand_to_hand", "fists": "hand_to_hand",
     "dagger": "dagger", "knife": "dagger",
@@ -292,6 +296,8 @@ class Engine:
         self.last_text = {}             # lower name -> last text (no immediate repeats)
         self.recent = collections.deque(maxlen=60)   # timestamps of non-SC callouts
         self.last_sc_t = 0.0
+        self.player_equipped_weapon = None    # v4.2.7: from the addon's read-only equipment lookup
+        self.player_weapon_manual = None      # v4.2.7: /sc sc weapon player <weapon>
         self.stats = collections.Counter()
 
     # ---- config helpers
@@ -347,9 +353,49 @@ class Engine:
         except (TypeError, ValueError):
             return 75
 
+    # ---- v4.2.7: skillchain partner rules
+    def sccfg(self):
+        c = dict(SC_DEFAULTS)
+        v = self.b.cfg.get("skillchains")
+        if isinstance(v, dict):
+            c.update({k: v[k] for k in SC_DEFAULTS if k in v})
+        return c
+
+    def partner_ok(self, name):
+        """May this character be suggested as a skillchain opener/closer partner?"""
+        if not name:
+            return False
+        low = str(name).lower()
+        c = self.sccfg()
+        if low == str(self.b.player).lower():
+            return bool(c.get("include_player", True))
+        m = self.b.find_member(name, True)
+        if m is None:
+            return True
+        ex = {str(x).strip().lower() for x in (c.get("exclude_mates") or [])}
+        names = {low, os.path.splitext(os.path.basename(getattr(m, "path", "") or ""))[0].lower()}
+        names |= {str(a).lower() for a in (getattr(m, "aliases", []) or [])}
+        if ex & names:
+            return False
+        co = self.mco(m)
+        if co.get("skillchain") is True or co.get("sc_partner") is True:
+            return True          # explicitly opted in on the sheet
+        if c.get("exclude_caster_jobs", True):
+            if self.main_job(m) in BACKLINE_SC_JOBS:
+                return False
+            role = str(m.data.get("role", "")).lower()
+            if any(k in role for k in BACKLINE_ROLES):
+                return False
+        return True
+
     def confirmed_weapon(self, name):
         """Return confirmed weapon type (explicit sheet/Forever/command weapon or observed in combat), else None."""
         low = name.lower()
+        if low == str(self.b.player).lower():
+            if self.player_weapon_manual:
+                return self.player_weapon_manual
+            if self.player_equipped_weapon:
+                return self.player_equipped_weapon
         m = self.b.find_member(name, True) if low != self.b.player.lower() else None
         if m is not None:
             w = self.mco(m).get("weapon")
@@ -405,6 +451,11 @@ class Engine:
         for w in self.data.ws:
             if w["skill"] == weapon and w["era"] == "75" and w.get("category", "normal") == "normal" and (w["skill_req"] or 0) <= est and w["sc"]:
                 if not job or not w["jobs"] or job.lower() in w["jobs"]:
+                    add(w)
+        if not out and m is None and weapon and weapon in (self.player_weapon_manual, self.player_equipped_weapon):
+            # v4.2.7: the equipped main hand is the truth - don't drop it because of the main-job filter
+            for w in self.data.ws:
+                if w["skill"] == weapon and w["era"] == "75" and w.get("category", "normal") == "normal" and (w["skill_req"] or 0) <= est and w["sc"]:
                     add(w)
         out.sort(key=lambda w: -(w["skill_req"] or 0))
         return out
@@ -497,6 +548,8 @@ class Engine:
         names = [self.b.player] + [m.name for m in self.members()]
         for n in names:
             if n.lower() in [e.lower() for e in exclude]:
+                continue
+            if not self.partner_ok(n):
                 continue
             ready = self.tp_known_ready(n)
             if ready is False:
@@ -716,9 +769,12 @@ class Engine:
                 if best:
                     kind = "tp_ready_close"
                     kw = dict(ws=best[0]["name"], sc=self.data.sc_name(best[1]), burst=self.fmt_burst(best[1]))
+            if kind == "tp_ready" and not self.partner_ok(m.name):
+                kind = "tp_ready_ws"      # v4.2.7: backline mate - no skillchain plan, just name their WS
+                kw = dict(ws=max(pool, key=lambda x: (9999 if x.get("skill_req") is None else x["skill_req"]))["name"])
             if kind == "tp_ready":
                 cand = None
-                others = [n for n in [self.b.player] + [x.name for x in self.members()] if n.lower() != low]
+                others = [n for n in [self.b.player] + [x.name for x in self.members()] if n.lower() != low and self.partner_ok(n)]
                 for w in pool:
                     for n in others:
                         if self.tp_known_ready(n) is False and n.lower() != self.b.player.lower():
@@ -749,9 +805,14 @@ class Engine:
         names = []
         for m in self.members():
             names.append("%s%s" % (m.name, "" if self.co_enabled(m) else "(muted)"))
-        return "Callouts: %s | members: %s | said %d, throttled %d, ignored packets %d" % (
+        sc_ = self.sccfg()
+        pw = self.player_weapon_manual or self.player_equipped_weapon or self.observed_weapon.get(str(self.b.player).lower()) or "unknown"
+        partners = [n for n in [self.b.player] + [x.name for x in self.members()] if self.partner_ok(n)]
+        return "Callouts: %s | members: %s | said %d, throttled %d, ignored packets %d\nSkillchain partners: %s | you: %s, your weapon: %s | leave out caster jobs: %s | excluded mates: %s" % (
             str(c["verbosity"]), ", ".join(names) or "none",
-            sum(v for k, v in self.stats.items() if k.startswith("said_")), self.stats["throttled"], self.stats["bad_packet"])
+            sum(v for k, v in self.stats.items() if k.startswith("said_")), self.stats["throttled"], self.stats["bad_packet"],
+            ", ".join(partners) or "none", "included" if sc_.get("include_player", True) else "left out", pw,
+            "yes" if sc_.get("exclude_caster_jobs", True) else "no", ", ".join(sc_.get("exclude_mates") or []) or "none")
 
     def simulate(self):
         """/sc sc test - plays a made-up chain so you can see the lines. Uses real members' pools when they have them."""

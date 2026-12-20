@@ -29,7 +29,7 @@ import traceback
 import urllib.error
 import urllib.request
 
-VERSION = "4.2.6"
+VERSION = "4.2.7"
 
 # --------------------------------------------------------------------------- paths
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -49,6 +49,10 @@ try:
     import talekeeper as tk_mod
 except Exception:
     tk_mod = None
+try:
+    import tallies as tallies_mod
+except Exception:  # pragma: no cover
+    tallies_mod = None
 try:
     import ls_engine
 except Exception:        # the rest of the bridge must still run if the linkshell module is missing
@@ -72,6 +76,14 @@ DEFAULT_CONFIG = {
               "altonis": "auto", "install_root": ""},
     "guests": {"enabled": True, "range_yalms": 15, "timeout_seconds": 300, "max_active": 3, "generic_enabled": True,
                "greet_on_join": True, "chime_chance": 30, "w_guest": 0.2, "w_guest_with_player": 0.35},
+    "nearby_mobs_radius": 35,
+    "nearby_mobs_enabled": True,
+    "nearby_mobs_stale_seconds": 20,
+    "_nearby_mobs": "v4.2.7: the addon scans living monsters around you (read-only) so the squad only talks about mobs that are really there. nearby_mobs_radius: yalms, 10-50 (default 35). The list is forgotten on a zone change or if the addon stops reporting it for nearby_mobs_stale_seconds.",
+    "tallies": {"enabled": True, "announce": True,
+                "_help": "v4.2.7: squad notebook tallies saved in story\\tallies.json. Ask a mate in chat, e.g. 'Rino, track how many Quadav we kill in your notebook', or use /sc track <label> [mate]. Kill tallies count defeats from the chat log; other tallies are updated by talking, e.g. 'add 1 to the crystal count', 'mark down 2 more', 'that's 4 now'. announce: print a short system line when a tally changes."},
+    "skillchains": {"include_player": True, "exclude_mates": [], "exclude_caster_jobs": True,
+                    "_help": "v4.2.7: who can be named as a skillchain partner. include_player: suggest chains between you (your equipped main-hand weapon) and a melee mate. exclude_mates: mate names left out of suggestions. exclude_caster_jobs: leave out WHM/BLM/SMN/BRD/SCH/GEO and healer/caster/mage roles. Change in game: /sc sc player on|off, /sc sc exclude <mate> on|off."},
     "callouts": {"verbosity": "normal", "min_gap_seconds": 3.0, "member_gap_seconds": 12.0, "tp_gap_seconds": 30.0,
                  "max_per_minute": 8, "window_open": 3.0, "window_close": 10.0, "speak_delay": 0.5,
                  "tp_ready_delay": 1.5, "burst_followup_seconds": 2.5, "player_ws": []},
@@ -1135,6 +1147,17 @@ class Bridge:
                                                 self.story_log, tk_mod.PlayerStory(P("story")))
         except Exception as e:
             log("!! tale keeper director unavailable (%s) - the rest still works.\n%s" % (e, traceback.format_exc()))
+        self.nearby_mobs = None          # v4.2.7: list of {"name","count","min_dist"} or None if unknown
+        self.nearby_mobs_t = 0.0
+        self.nearby_mobs_radius = None
+        self.recent_defeats = collections.deque(maxlen=6)   # v4.2.7: (time, mob) just defeated
+        self.tallies = None
+        if tallies_mod:
+            try:
+                self.tallies = tallies_mod.TallyBook(P("story", "tallies.json"))
+            except Exception as e:
+                log("!! tallies unavailable (%s)" % e)
+        self.recent_player_lines = collections.deque(maxlen=4)   # v4.2.7: (time, text) for 'keep track for us' follow-ups
         self.engine = None
         try:
             import sc_engine
@@ -1834,12 +1857,173 @@ class Bridge:
             user += obj + "\n"
         if altonis_on:
             user += "ALTONIS:\n" + self.altonis_guidance() + "\n"
+        aware = self.awareness_block(m)
+        if aware:
+            user += aware + "\n"
         if important:
             user += "RECENT (important):\n" + "\n".join(important) + "\n"
         if banter:
             user += "BACKGROUND BANTER (flavor only, not plot):\n" + "\n".join(banter) + "\n"
         user += "\nNOW: %s\nReply as %s:" % (situation, m.name)
         return [{"role": "system", "content": system}, {"role": "user", "content": user}]
+
+
+    # ---- v4.2.7: nearby mob awareness + squad notebook tallies
+    MOB_RULE = ("MOBS: Only mention or react to monsters that are listed under 'Nearby mobs', that the party is fighting right now, "
+                "or that were just defeated. Never invent monsters or name a monster that is not there. A quest or mission title "
+                "(for example 'Lure of the Wildcat') is a name, not a creature.")
+
+    def nearby_radius(self):
+        try:
+            r = int(float(self.cfg.get("nearby_mobs_radius", 35)))
+        except (TypeError, ValueError):
+            r = 35
+        return max(10, min(50, r))
+
+    def on_nearby_mobs(self, ev):
+        mobs = []
+        for x in ev.get("mobs") or []:
+            try:
+                if isinstance(x, dict):
+                    name, count, dist = x.get("name"), x.get("count", 1), x.get("min_dist")
+                else:
+                    parts = str(x).split("|")
+                    name = parts[0]
+                    count = parts[1] if len(parts) > 1 else 1
+                    dist = parts[2] if len(parts) > 2 else None
+                name = re.sub(r"[\x00-\x1f\x7f-\xff]", "", str(name or "")).strip()
+                if not name:
+                    continue
+                mobs.append({"name": name, "count": max(1, int(count or 1)),
+                             "min_dist": int(float(dist)) if dist not in (None, "") else None})
+            except (TypeError, ValueError):
+                continue
+        mobs.sort(key=lambda d: (d["min_dist"] if d["min_dist"] is not None else 999))
+        self.nearby_mobs = mobs[:10]
+        self.nearby_mobs_t = now()
+        try:
+            if ev.get("radius") is not None:
+                self.nearby_mobs_radius = int(ev.get("radius"))
+        except (TypeError, ValueError):
+            pass
+
+    def nearby_current(self):
+        """The fresh nearby-mob list, or None when unknown/stale."""
+        if getattr(self, "nearby_mobs", None) is None or not self.cfg.get("nearby_mobs_enabled", True):
+            return None
+        try:
+            stale = float(self.cfg.get("nearby_mobs_stale_seconds", 20))
+        except (TypeError, ValueError):
+            stale = 20.0
+        if now() - getattr(self, "nearby_mobs_t", 0.0) > stale:
+            return None
+        return self.nearby_mobs
+
+    def nearby_line(self):
+        cur = self.nearby_current()
+        if cur is None:
+            return ""
+        r = getattr(self, "nearby_mobs_radius", None) or self.nearby_radius()
+        if not cur:
+            return "Nearby mobs: none visible (safe/clear area)."
+        return "Nearby mobs (within %dy): %s." % (r, ", ".join("%dx %s" % (d["count"], d["name"]) for d in cur))
+
+    def recently_defeated(self, seconds=90):
+        t = now()
+        out = []
+        for ts, mob in getattr(self, "recent_defeats", []) or []:
+            if t - ts <= seconds and mob and mob not in out:
+                out.append(mob)
+        return out
+
+    def awareness_block(self, m=None):
+        lines = []
+        nl = self.nearby_line()
+        if nl:
+            lines.append(nl)
+        rd = self.recently_defeated()
+        if rd:
+            lines.append("Just defeated: %s." % ", ".join(rd))
+        if getattr(self, "in_fight", False):
+            lines.append("The party is in combat right now.")
+        tb = getattr(self, "tallies", None)
+        if tb is not None and self.tallies_enabled():
+            blk = tb.prompt_block(getattr(m, "name", None))
+            if blk:
+                lines.append(blk)
+        lines.append(self.MOB_RULE)
+        return "\n".join(lines)
+
+    def tallies_enabled(self):
+        c = self.cfg.get("tallies")
+        return not (isinstance(c, dict) and c.get("enabled") is False)
+
+    def tallies_announce(self):
+        c = self.cfg.get("tallies")
+        return not (isinstance(c, dict) and c.get("announce") is False)
+
+    def tally_mates(self):
+        return [(m.name, list(getattr(m, "aliases", []) or [])) for m in self.members if not self.is_template(m)]
+
+    TALLY_CONTEXT_STOP = {"now", "lol", "haha", "so", "lets", "let's", "that", "this", "them", "they", "the", "we", "i", "you",
+                          "are", "is", "actually", "hunting", "hunt", "killing", "kill", "killed", "work", "on", "think", "far",
+                          "more", "some", "of", "and", "to", "for", "a", "an", "our", "us", "go", "going", "need", "have", "got"}
+
+    def tally_label_from_context(self, prev):
+        """Find what to track from an earlier player line, e.g. 'we are actually hunting 20 copper Quadav now'."""
+        low = str(prev or "").lower()
+        label = None
+        m = re.search(r"\b(?:killed|kill|killing|hunting|hunt|fighting|fight|defeat(?:ed|ing)?|slay(?:ing)?)\s+(?:\d+|some|the|a|those|these|more)?\s*((?:[a-z'-]+\s+){0,2}[a-z'-]+)", low)
+        if m:
+            words = [w for w in m.group(1).split() if w not in self.TALLY_CONTEXT_STOP]
+            label = " ".join(words)
+        if not label:
+            # a nearby mob the player named
+            names = [d["name"] for d in (self.nearby_current() or [])] + self.recently_defeated(600)
+            for n in names:
+                if tallies_mod.label_matches(n, low) or any(tallies_mod.label_matches(tok, n) for tok in low.split() if len(tok) >= 4):
+                    label = n
+                    break
+        if not label:
+            return None
+        return {"label": label, "kind": "kill", "tracked_by": "Squad"}
+
+    def tally_speech(self, text):
+        tb = getattr(self, "tallies", None)
+        if tb is None or not self.tallies_enabled():
+            return None
+        mates = self.tally_mates()
+        note = None
+        try:
+            note = tb.handle_speech(text, mates)
+            if note is None and not tb.parse_create(text, mates):
+                # 'rino can u keep track for us ?' right after talking about a mob: use the recent lines for the label
+                low = text.lower()
+                if re.search(r"\b(keep (?:a )?(?:track|count|tally)|track (?:it|them|that|this)|keep track|count (?:them|it|for us))\b", low) \
+                        and not re.search(r"\b(stop|don't|dont)\b", low):
+                    for ts, prev in reversed(list(self.recent_player_lines)):
+                        if now() - ts > 120:
+                            break
+                        req = self.tally_label_from_context(prev)
+                        if req:
+                            mm = re.search(r"\b(?:killed|defeated|got)\s+(\d+)\b", prev.lower())
+                            start = int(mm.group(1)) if mm else 0
+                            who = tallies_mod.mate_in(text, mates) or req["tracked_by"]
+                            t, created = tb.add(req["label"], "kill" if tallies_mod.KILL_WORDS.search(prev) else req["kind"], who, start)
+                            if t:
+                                note = "%s is %s %s%s: %d" % (t["tracked_by"] if t["tracked_by"] != "Squad" else "The squad",
+                                                              "now tracking" if created else "tracking", t["label"],
+                                                              " kills" if t["kind"] == "kill" else "", int(t["count"]))
+                            break
+        except Exception as e:
+            log("!! tally speech failed (%s)" % e)
+            note = None
+        self.recent_player_lines.append((now(), text))
+        if note:
+            log("tally: " + note)
+            if self.tallies_announce():
+                self.say_sys("Notebook: " + note)
+        return note
 
     # ---- v4.2.6: player pronouns, live mission/quest objective, Port Altonis gating
     RACE_PRONOUNS = {1: "he/him", 2: "she/her", 3: "he/him", 4: "she/her", 5: "he/him", 6: "she/her", 7: "she/her", 8: "he/him"}
@@ -2517,11 +2701,26 @@ class Bridge:
                 self.party = ev.get("party")
                 self.party_seen = True
             self.drop_all_guests("zone change")
+            self.nearby_mobs = None          # v4.2.7: old zone's mobs are gone
+            self.recent_defeats.clear()
             log("zone: %s (id %s)" % (self.zone_name, self.zone_id))
             self.pack_runtime(zone_name=self.zone_name)
             self.on_event("zone", "%s and the party arrive in %s." % (self.player, self.zone_name), self.zone_name, True)
         elif t == "defeat":
             actor, mob = ev.get("actor", "?"), ev.get("mob", "?")
+            mob = re.sub(r"[\x7f][0-9]?", "", str(mob)).strip()
+            actor = re.sub(r"[\x7f][0-9]?", "", str(actor)).strip()
+            self.recent_defeats.append((now(), mob))
+            if self.tallies is not None and self.tallies_enabled():
+                try:
+                    changed = self.tallies.on_defeat(mob, actor)
+                    if changed and self.tallies_announce():
+                        for tl in changed:
+                            self.say_sys("Tally: " + self.tallies.fmt(tl))
+                    if changed:
+                        log("tally: %s defeated %s -> %s" % (actor, mob, ", ".join(self.tallies.fmt(x) for x in changed)))
+                except Exception as e:
+                    log("!! tally update failed (%s)" % e)
             if self.ls:
                 self.ls.note_combat("engaged", hold=2)      # fight just ended: the LS cooldown starts now
                 self.ls.on_defeat(actor, mob, nm=(ev.get("how") == "nm"))
@@ -2611,6 +2810,14 @@ class Bridge:
             if self.engine and self.engine.on_text_sc(ev.get("name", "")):
                 return
             self.on_event("sc", "The party closed a skillchain: %s." % ev.get("name", "?"), ev.get("name", ""), True)
+        elif t == "nearby_mobs":
+            self.on_nearby_mobs(ev)
+        elif t == "player_weapon":
+            w = str(ev.get("weapon") or "").strip().lower()
+            if w and self.engine is not None:
+                if getattr(self.engine, "player_equipped_weapon", None) != w:
+                    log("player weapon: %s" % w)
+                self.engine.player_equipped_weapon = w
         elif t == "cmd":
             self.on_command((ev.get("line") or "").strip(), ev)
         elif t == "unload":
@@ -2662,6 +2869,7 @@ class Bridge:
         if txt0.startswith("!") or txt0.startswith("/"):
             log("(command ignored) %s" % txt0)
             return
+        self.tally_speech(txt0)
         self.player_says(txt0, ev.get("target"), broadcast=False, channel=ev.get("ch"))
 
     def player_says(self, text, target=None, broadcast=False, channel=None):
@@ -3394,6 +3602,7 @@ class Bridge:
                 if not rest:
                     S("Usage: /sc say <text>")
                 else:
+                    self.tally_speech(rest)
                     self.player_says(rest, broadcast=True)
             elif verb == "narration":
                 self.cmd_narration(rest)
@@ -3401,6 +3610,15 @@ class Bridge:
                 self.cmd_emotes(rest)
             elif verb == "story":
                 self.cmd_story(rest)
+            elif verb in ("track", "tally", "untrack", "tallies"):
+                if getattr(self, "tallies", None) is None:
+                    S("Tallies are not available.")
+                    return
+                for l in self.tallies.command(verb, rest, self.tally_mates()) or []:
+                    S(l)
+            elif verb in ("nearby", "mobs"):
+                nl = self.nearby_line()
+                S(nl or "Nearby mobs: unknown (no recent scan from the addon).")
             elif verb == "pronouns":
                 want = (rest or "").strip().lower()
                 if want in ("auto", "race", ""):
@@ -3629,6 +3847,13 @@ class Bridge:
             S("Oops, that command failed: %s" % e)
 
     # ---- skillchain callouts
+    def save_skillchains_key(self, key, value):
+        raw = read_json(P("config.json"), {}) or {}
+        sc_ = raw.get("skillchains") if isinstance(raw.get("skillchains"), dict) else {}
+        sc_[key] = value
+        raw["skillchains"] = sc_
+        write_json(P("config.json"), raw)
+
     def save_callouts_key(self, key, value):
         raw = read_json(P("config.json"), {}) or {}
         co = raw.get("callouts") if isinstance(raw.get("callouts"), dict) else {}
@@ -3659,6 +3884,45 @@ class Bridge:
             m.data["callouts"] = co
             m.save()
             S("%s will %s skillchain callouts." % (m.name, "make" if co["enabled"] else "not make"))
+        elif v == "player" and len(a) > 1 and a[1].lower() in ("on", "off"):
+            on = a[1].lower() == "on"
+            self.cfg.setdefault("skillchains", {})["include_player"] = on
+            self.save_skillchains_key("include_player", on)
+            S("Skillchain suggestions with you: %s." % ("on" if on else "off (you are left out)"))
+        elif v == "exclude" and len(a) > 1:
+            m = self.find_member(a[1])
+            label = m.name if m else a[1]
+            sc_ = self.cfg.setdefault("skillchains", {})
+            cur = [str(x) for x in (sc_.get("exclude_mates") or [])]
+            want_off = (a[2].lower() == "on") if len(a) > 2 and a[2].lower() in ("on", "off") else (label.lower() not in [x.lower() for x in cur])
+            cur = [x for x in cur if x.lower() != label.lower()]
+            if want_off:
+                cur.append(label)
+            sc_["exclude_mates"] = cur
+            self.save_skillchains_key("exclude_mates", cur)
+            S("%s is %s skillchain suggestions.%s" % (label, "left out of" if want_off else "back in",
+                                                    (" Excluded: " + ", ".join(cur)) if cur else ""))
+        elif v == "casters" and len(a) > 1 and a[1].lower() in ("on", "off"):
+            on = a[1].lower() == "on"
+            self.cfg.setdefault("skillchains", {})["exclude_caster_jobs"] = on
+            self.save_skillchains_key("exclude_caster_jobs", on)
+            S("Caster/backline mates %s skillchain suggestions." % ("are left out of" if on else "can be named in"))
+        elif v == "weapon" and len(a) >= 2 and a[1].lower() in ("player", "me", "you"):
+            if len(a) == 2:
+                cur = self.engine.player_weapon_manual or self.engine.player_equipped_weapon or "auto (not detected yet)"
+                S("Your weapon: %s. Use /sc sc weapon player <sword|axe|dagger|... | auto>" % cur)
+                return
+            wraw = " ".join(a[2:]).strip()
+            if wraw.lower() in ("auto", "clear", "none", "reset"):
+                self.engine.player_weapon_manual = None
+                S("Your weapon is back to auto (equipped main hand / weapon skills you use).")
+                return
+            wnorm = __import__('sc_engine').normalize_weapon(wraw)
+            if not wnorm:
+                S("Unknown weapon '%s'. Try: sword, great_sword, axe, great_axe, dagger, hand_to_hand, club, staff, scythe, polearm, katana, great_katana, archery, marksmanship." % wraw)
+                return
+            self.engine.player_weapon_manual = wnorm
+            S("Your weapon set to %s for skillchain suggestions." % wnorm)
         elif v == "weapon" and len(a) >= 2:
             m = self.find_member(a[1])
             if not m:
@@ -3706,7 +3970,7 @@ class Bridge:
                                     if cat != "normal" else ", ".join(w["name"] for w in rows[:40]) + " ..."))
         elif v in ("", "status"):
             S(self.engine.status())
-            S("Use /sc sc off|minimal|normal|full, /sc sc weapon <name> <type|auto>, /sc sc mute <name>, /sc sc test, /sc sc pool <name>, /sc sc info <ws>")
+            S("Use /sc sc off|minimal|normal|full, /sc sc weapon <name|player> <type|auto>, /sc sc mute <name>, /sc sc player on|off, /sc sc exclude <mate> on|off, /sc sc test, /sc sc pool <name>, /sc sc info <ws>")
         else:
             S("Usage: /sc sc off|minimal|normal|full | mute <name> | unmute <name> | test | pool <name> | info <ws> | list <relic|mythic|empyrean|aeonic>")
 

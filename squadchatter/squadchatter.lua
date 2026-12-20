@@ -14,7 +14,7 @@
 
 addon.name    = 'squadchatter';
 addon.author  = 'Eric Tapia / 35 Mill Interactive';
-addon.version = '4.2.6';
+addon.version = '4.2.7';
 addon.desc    = 'Extras pack for XI Forever 0.4.22 squad chat: linkshell, guests, scenes. Party lines stay with Forever when its squad chat is on.';
 addon.link    = '';
 
@@ -166,7 +166,7 @@ end
 
 local ORDER = { 't', 'ch', 'who', 'self', 'target', 'text', 'actor', 'mob', 'item', 'level', 'id', 'name',
                 'player', 'job', 'party', 'line', 'zone', 'name2', 'idx', 'dist', 'how', 'list', 'ts',
-                'aid', 'hex', 'wsname', 'tp', 'state', 'ptype' };
+                'aid', 'hex', 'wsname', 'tp', 'state', 'ptype', 'radius', 'mobs', 'weapon', 'skill' };
 
 local function send(t)
     if #sc.out_buf >= MAX_OUT_BUF then table.remove(sc.out_buf, 1); end
@@ -416,6 +416,9 @@ end
 
 local function handle_text(e)
     local msg = clean(e.message);
+    -- v4.2.7: battle lines such as 'Kade defeats the Copper Quadav.' arrive with a trailing 0x7F + digit
+    -- marker, which stopped the anchored 'defeats the' pattern from ever matching (no defeat events reached the bridge).
+    msg = (msg:gsub('\127%d?%s*$', ''));
     if #msg == 0 or #msg > 400 then return; end
 
     -- loop guard: anything we injected ourselves (belt and braces on top of e.injected)
@@ -779,6 +782,153 @@ end
 ---------------------------------------------------------------------------
 -- Per-frame work: flush outbox, poll inbox, print queued lines, poll game state
 ---------------------------------------------------------------------------
+---------------------------------------------------------------------------
+-- v4.2.7: nearby mob awareness + player main-hand weapon (read-only memory)
+---------------------------------------------------------------------------
+local function read_nearby_cfg()
+    local radius, enabled = 35, true;
+    pcall(function ()
+        local base = tostring(addon.path or ''):gsub('[\\/]+$', '');
+        local f = io.open(base .. '/config.json', 'rb');
+        if f == nil then return; end
+        local txt = f:read('*a') or '';
+        f:close();
+        local r = txt:match('"nearby_mobs_radius"%s*:%s*(%d+)');
+        if r ~= nil then radius = tonumber(r) or 35; end
+        if txt:match('"nearby_mobs_enabled"%s*:%s*false') then enabled = false; end
+    end);
+    if radius < 10 then radius = 10; end
+    if radius > 50 then radius = 50; end
+    return radius, enabled;
+end
+
+local function get_ent(idx)
+    local ent = nil;
+    local ok = pcall(function ()
+        local mm = AshitaCore:GetMemoryManager();
+        local em = mm ~= nil and mm:GetEntity() or nil;
+        if em ~= nil and em.GetRawEntity ~= nil then ent = em:GetRawEntity(idx); end
+    end);
+    if (not ok) or ent == nil then
+        local ok2, e2 = pcall(GetEntity, idx);
+        if ok2 then ent = e2; end
+    end
+    return ent;
+end
+
+local function party_name_set()
+    local set = {};
+    pcall(function ()
+        local p = AshitaCore:GetMemoryManager():GetParty();
+        for i = 0, 17 do
+            if p:GetMemberIsActive(i) ~= 0 then
+                local n = p:GetMemberName(i);
+                if n ~= nil and #tostring(n) > 0 then set[tostring(n):lower()] = true; end
+            end
+        end
+    end);
+    for _, n in ipairs(party_list() or {}) do set[tostring(n):lower()] = true; end
+    local pn = sc.player or player_name();
+    if pn ~= nil then set[tostring(pn):lower()] = true; end
+    return set;
+end
+
+-- Returns a sorted list of 'Name|count|min_dist' strings (closest distinct mob types first, max 10).
+local function scan_nearby_mobs(radius)
+    local groups, order = {}, {};
+    local party = party_name_set();
+    for idx = 1, 0x8FF do
+        local ent = get_ent(idx);
+        if ent ~= nil then
+            local ok, name, flags, hp, d2, etype = pcall(function ()
+                return ent.Name, tonumber(ent.SpawnFlags), tonumber(ent.HPPercent), tonumber(ent.Distance),
+                       tonumber(ent.Type);
+            end);
+            local rflags = nil;
+            pcall(function ()
+                if ent.Render ~= nil then rflags = tonumber(ent.Render.Flags0); end
+            end);
+            if ok and name ~= nil then
+                name = tostring(name);
+                flags = flags or 0;
+                local is_mob = bit.band(flags, 0x10) ~= 0;          -- 0x10 = monster
+                local is_pc = bit.band(flags, 0x01) ~= 0;           -- 0x01 = player character
+                local is_npc = bit.band(flags, 0x20) ~= 0;          -- 0x20 = NPC / object
+                local alive = (hp == nil) or hp > 0;
+                local visible = (rflags == nil) or (bit.band(rflags, 0x200) == 0);
+                local dist = (d2 ~= nil and d2 >= 0) and math.sqrt(d2) or nil;
+                if #name > 0 and is_mob and not is_pc and not is_npc and alive and visible
+                   and dist ~= nil and dist <= radius and not party[name:lower()]
+                   and not (etype ~= nil and etype == 0 and hp == nil) then
+                    local key = name:lower();
+                    local g = groups[key];
+                    if g == nil then
+                        g = { name = name, count = 0, min = dist };
+                        groups[key] = g;
+                        order[#order + 1] = g;
+                    end
+                    g.count = g.count + 1;
+                    if dist < g.min then g.min = dist; end
+                end
+            end
+        end
+    end
+    table.sort(order, function (a, b) if a.min == b.min then return a.name < b.name; end return a.min < b.min; end);
+    local out = {};
+    for i = 1, math.min(#order, 10) do
+        local g = order[i];
+        out[#out + 1] = string.format('%s|%d|%.0f', g.name:gsub('[|]', ' '), g.count, g.min);
+    end
+    return out;
+end
+
+local function poll_nearby(now)
+    if (now - (sc.nearby_cfg_t or -100)) >= 30 then
+        sc.nearby_cfg_t = now;
+        sc.nearby_radius, sc.nearby_enabled = read_nearby_cfg();
+    end
+    if sc.nearby_enabled == false or not sc.hello_sent then return; end
+    local list = scan_nearby_mobs(sc.nearby_radius or 35);
+    local key = table.concat(list, ';');
+    if key ~= sc.nearby_key or (now - (sc.nearby_sent_t or 0)) >= 5.0 then
+        sc.nearby_key = key;
+        sc.nearby_sent_t = now;
+        send({ t = 'nearby_mobs', radius = sc.nearby_radius or 35, mobs = list });
+    end
+end
+
+-- FFXI item Skill ids -> weapon skill category names used by the skillchain engine.
+local SKILL_WEAPON = {
+    [1] = 'hand_to_hand', [2] = 'dagger', [3] = 'sword', [4] = 'great_sword', [5] = 'axe', [6] = 'great_axe',
+    [7] = 'scythe', [8] = 'polearm', [9] = 'katana', [10] = 'great_katana', [11] = 'club', [12] = 'staff',
+    [25] = 'archery', [26] = 'marksmanship',
+};
+
+local function poll_player_weapon()
+    if not sc.hello_sent then return; end
+    local skill, item_id = nil, nil;
+    pcall(function ()
+        local mm = AshitaCore:GetMemoryManager();
+        local eq = mm:GetInventory():GetEquippedItem(0);        -- slot 0 = main hand
+        if eq == nil then return; end
+        local idx = bit.band(tonumber(eq.Index) or 0, 0xFF);
+        local cont = bit.band(tonumber(eq.Slot) or 0, 0xFF);    -- container the item lives in (low byte)
+        if idx == 0 then skill = 0; return; end                 -- bare hands
+        local item = mm:GetInventory():GetContainerItem(cont, idx);
+        if item == nil then return; end
+        item_id = tonumber(item.Id);
+        if item_id == nil or item_id == 0 or item_id == 65535 then return; end
+        local res = AshitaCore:GetResourceManager():GetItemById(item_id);
+        if res ~= nil then skill = tonumber(res.Skill); end
+    end);
+    if skill == nil then return; end
+    local w = SKILL_WEAPON[skill] or (skill == 0 and 'hand_to_hand' or nil);
+    if w ~= nil and (w ~= sc.player_weapon or item_id ~= sc.player_weapon_item) then
+        sc.player_weapon, sc.player_weapon_item = w, item_id;
+        send({ t = 'player_weapon', weapon = w, skill = skill });
+    end
+end
+
 local function poll_state(now)
     -- zone
     local zid = nil;
@@ -856,6 +1006,14 @@ ashita.events.register('d3d_present', 'squadchatter_present', function ()
     if now - sc.last_guest >= 1.0 then
         sc.last_guest = now;
         pcall(poll_guests);
+    end
+    if now - (sc.last_nearby or 0) >= 2.0 then
+        sc.last_nearby = now;
+        pcall(poll_nearby, now);
+    end
+    if now - (sc.last_weapon_poll or 0) >= 3.0 then
+        sc.last_weapon_poll = now;
+        pcall(poll_player_weapon);
     end
 
     if now - sc.last_state >= STATE_POLL_SEC then
