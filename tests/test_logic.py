@@ -59,7 +59,7 @@ m.add("Kade", "unrelated banter about a dragon named Zorg", 0.2, False)
 msg = m.summarize()
 req = mock_ollama.REQUESTS[-1]["messages"][-1]["content"]
 check("summary used LLM once", len(mock_ollama.REQUESTS) == n_req + 1, msg)
-check("summary prompt marks ambient as flavor-only", "FLAVOR (not plot)" in req and "KEY EVENTS" in req)
+check("summary excludes ambient completely", "Zorg" not in req and "Use ONLY the KEY EVENTS" in req and "KEY EVENTS" in req)
 key_part = req.split("KEY EVENTS:")[1].split("FLAVOR")[0]
 check("ambient line NOT in key events", "Zorg" not in key_part)
 check("recap_auto has weighted entry", "(weight" in open(DST + "/story/recap_auto.md").read())

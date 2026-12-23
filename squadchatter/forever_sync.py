@@ -585,7 +585,12 @@ class ForeverSync:
                 d[key] = val
             else:
                 d.pop(key, None)
-        hooks = as_lines(p.get("hooks"))
+        # Keep the active Forever profile authoritative, including explicit clears.
+        if "alignment" in p:
+            d["alignment"] = as_text(p["alignment"])
+        hooks = as_lines(p.get("hooks", p.get("story_hooks")))
+        if "hooks" in p or "story_hooks" in p:
+            d["hooks"] = list(hooks)
         if hooks:
             d["story_hooks"] = hooks
         else:

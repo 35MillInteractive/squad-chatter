@@ -1,10 +1,10 @@
-# Squad Chatter 4.2.7
+# Squad Chatter 4.2.8
 
 Give your XI Forever Offline squad a voice, talk to guests and follow your story as you travel. The new Windows app runs the bridge between Ashita and your local model. You can also play written scenes without a model.
 
 **Playing on Forever 0.4.27 or later?** Open **Mods → Add from GitHub** and enter `35MillInteractive/squad-chatter`. Then [turn on the add-on and start the bridge](#install-from-the-mods-page). For a standalone install, use the [release zip](https://github.com/35MillInteractive/squad-chatter/releases/latest).
 
-## Squad Chatter 4.2.7
+## Squad Chatter 4.2.8
 
 - **Nearby mob awareness:** the add-on scans living monsters around you (read-only Ashita entity scan, default 35 yalms, nearby_mobs_radius 10-50) and sends the list to the bridge when it changes or every 5 seconds. Prompts get a line such as "Nearby mobs (within 35y): 2x Copper Quadav, 1x Ding Bat" or "Nearby mobs: none visible (safe/clear area)", plus "Just defeated: ...". The list is forgotten on a zone change or after 20 seconds without an update. A new rule tells mates to only mention monsters that are nearby, being fought, or just defeated, and that quest titles such as "Lure of the Wildcat" are not creatures. /sc nearby shows the current list.
 - **Squad notebook tallies:** ask a mate in chat, e.g. "Rino, track how many Quadav we kill in your notebook", "keep count of bats we kill", "keep track of how many crystals we find". Kill tallies count up automatically from defeat lines; other tallies change when you talk about them ("add 1 to the crystal count", "mark down 2 more", "that's 4 now", "reset the Quadav count", "stop tracking Quadav"). Tallies are saved in story/tallies.json and shown in the prompt with exact counts, with the speaking mate's own notebook highlighted. Commands: /sc track <label> [mate] [kill|manual], /sc tally <label> [+N|-N|=N], /sc untrack <label>, /sc tallies.
@@ -100,7 +100,7 @@ To uninstall, choose **Turn off** before **Remove from list**. Turning it off re
 
 ## Standalone Windows installer
 
-1. Download **SquadChatter-v4.2.7.zip** from [Releases](https://github.com/35MillInteractive/squad-chatter/releases/tag/v4.2.7) and extract it. The release zip includes the compiled app.
+1. Download **SquadChatter-v4.2.8.zip** from [Releases](https://github.com/35MillInteractive/squad-chatter/releases/tag/v4.2.8) and extract it. The release zip includes the compiled app.
 2. Close the game, Ashita, xiloader and any Squad Chatter app or bridge window. Double-click **`Install-SquadChatter.bat`**.
 3. Confirm your Forever folder. The installer copies the add-on, preserves your existing sheets and story, adds `/addon load squadchatter` to `Ashita\scripts\xiforever.txt` and creates a **SquadChatter Bridge** desktop shortcut. It can help you install Python and Ollama and pull the model.
 4. Open the shortcut and choose **Start the bridge**. Use **`Uninstall-SquadChatter.bat`** to remove a standalone installation.

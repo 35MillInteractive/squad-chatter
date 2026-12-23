@@ -13,7 +13,7 @@
   "nearby_mobs_radius": 35,
   "nearby_mobs_enabled": true,
   "nearby_mobs_stale_seconds": 20,
-  "_nearby_mobs": "v4.2.7: the addon scans living monsters around you (read-only) so the squad only talks about mobs that are really there. nearby_mobs_radius: yalms, 10-50 (default 35). The list is forgotten on a zone change or after nearby_mobs_stale_seconds without an update.",
+  "_nearby_mobs": "v4.2.7: the addon scans living monsters around you (read-only) so the squad only talks about mobs that are really there. nearby_mobs_radius: yalms, 10-40 (default 35). The list is forgotten on a zone change or after nearby_mobs_stale_seconds without an update.",
   "tallies": {
     "enabled": true,
     "announce": true,

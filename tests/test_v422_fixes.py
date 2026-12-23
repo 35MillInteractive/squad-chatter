@@ -164,7 +164,7 @@ class TestV422Fixes(unittest.TestCase):
         self.assertEqual(self.b.llm.chat.call_count, 2)
 
     def test_empty_after_filter_retries_plain_speech(self):
-        self.b.llm.chat.side_effect = ["*He shakes his head.*", "Not today, Cassidy."]
+        self.b.llm.chat.side_effect = ["*You*", "Not today, Cassidy."]
         lines = self.b.gen_lines(self.kade, "Cassidy hugs you.")
         self.assertEqual(lines, ["Not today, Cassidy."])
         self.assertEqual(self.b.llm.chat.call_count, 2)

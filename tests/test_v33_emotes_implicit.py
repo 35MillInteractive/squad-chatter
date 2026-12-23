@@ -163,7 +163,7 @@ n = len(lines())
 chat("hey everyone, ready?")
 got = since(n)
 sp = {s for k, s, t in got if k == "party"}
-check("2+ mates: greeting/question -> 1-2 replies from summoned mates", 1 <= len(sp) <= 2 and sp <= {"Kade", "Rinonana", "Raimbaud"}, got)
+check("2+ mates: group greeting reaches all three summoned mates", len(sp) == 3 and sp <= {"Kade", "Rinonana", "Raimbaud"}, got)
 
 br.handle({"t": "party", "party": ["Cassidy"]})
 n = len(lines())

@@ -14,7 +14,7 @@
 
 addon.name    = 'squadchatter';
 addon.author  = 'Eric Tapia / 35 Mill Interactive';
-addon.version = '4.2.7';
+addon.version = '4.2.8';
 addon.desc    = 'Extras pack for XI Forever 0.4.22 squad chat: linkshell, guests, scenes. Party lines stay with Forever when its squad chat is on.';
 addon.link    = '';
 
@@ -30,6 +30,7 @@ local sc = {
     debug        = false,
     out_buf      = {},        -- JSON lines waiting to be written (flushed from d3d_present, never from text_in)
     out_count    = 0,
+    defeat_seq   = 0,
     in_count     = 0,
     in_offset    = 0,
     last_in_poll = 0,
@@ -54,6 +55,7 @@ local sc = {
     tp_seen      = {},        -- v3: member name -> last TP we reported (for crossing 1000 up/down)
     last_tp      = 0,
     act_count    = 0,
+    checks = {}, incoming = {},
     party_ids    = {},        -- v3: server ids of active party members
     last_party_action = -100, -- v3: clock() of the last action packet by/at a party member (combat signal)
     engaged_out  = false,     -- v3: we sent an 'engage' packet and have not sent 'disengage'
@@ -166,7 +168,8 @@ end
 
 local ORDER = { 't', 'ch', 'who', 'self', 'target', 'text', 'actor', 'mob', 'item', 'level', 'id', 'name',
                 'player', 'job', 'party', 'line', 'zone', 'name2', 'idx', 'dist', 'how', 'list', 'ts',
-                'aid', 'hex', 'wsname', 'tp', 'state', 'ptype', 'radius', 'mobs', 'weapon', 'skill' };
+                'aid', 'hex', 'wsname', 'tp', 'state', 'ptype', 'radius', 'mobs', 'weapon', 'skill', 'kill_id',
+                'landmarks', 'scan', 'diag' };
 
 local function send(t)
     if #sc.out_buf >= MAX_OUT_BUF then table.remove(sc.out_buf, 1); end
@@ -210,6 +213,37 @@ local function player_info()
         if sj ~= nil then job = job .. '/' .. sj; end
     end);
     return job, lvl;
+end
+
+-- Snapshot party vitals independently of TP and nearby scans. Zero MP can mean
+-- a non-caster; report it only after seeing this member use an MP pool.
+local function poll_vitals()
+    local p = AshitaCore:GetMemoryManager():GetParty();
+    local zid = sc.zone_id;
+    if not sc.hello_sent or not zid or zid <= 0 or zid ~= p:GetMemberZone(0) then return; end
+    if sc.vital_zone ~= zid then sc.vital_zone, sc.mp_users = zid, {}; end
+    local rows, users = {}, {};
+    for i = 0, 5 do
+        pcall(function ()
+            if p:GetMemberIsActive(i) == 0 or p:GetMemberZone(i) ~= zid then return; end
+            local id, name = p:GetMemberServerId(i), p:GetMemberName(i);
+            if not id or id <= 0 or not name or name == '' then return; end
+            local hp = p:GetMemberHPPercent(i);
+            if not hp or hp < 0 or hp > 100 then return; end
+            local mp = -1;
+            pcall(function ()
+                local points, pct = p:GetMemberMP(i), p:GetMemberMPPercent(i);
+                local key = tostring(id)..':'..tostring(p:GetMemberMainJob(i));
+                if points and points > 0 then users[key] = true; end
+                if pct and pct >= 0 and pct <= 100 and (users[key] or (points == 0 and sc.mp_users[key])) then
+                    users[key], mp = true, pct;
+                end
+            end);
+            rows[#rows+1] = string.format('%s|%d|%d', name, hp, mp);
+        end);
+    end
+    sc.mp_users = users;
+    send({t='vitals', zone=zid, list=rows});
 end
 
 local function party_info()
@@ -474,7 +508,10 @@ local function handle_text(e)
     local nm = nil;
     if actor == nil then actor, mob = msg:match('^(.-) defeats (.-)%.$'); nm = (actor ~= nil) and 'nm' or nil; end   -- no "the" = a named monster
     if actor ~= nil and #actor < 24 and not actor:find(' ') then
-        send({ t = 'defeat', actor = actor, mob = mob, how = nm });
+        -- Several victims with identical names may fall in one second.
+        sc.defeat_seq = sc.defeat_seq + 1;
+        local key = string.format('%d:%d:%s:%s', os.time(), sc.defeat_seq, actor, mob);
+        send({ t = 'defeat', actor = actor, mob = mob, how = nm, kill_id = key });
         return;
     end
     local who, lvl = msg:match('^(.-) attains level (%d+)%.$');
@@ -601,13 +638,60 @@ local function tohex(d)
     return table.concat(t);
 end
 
+-- Passive only. Never issue /check or replace the game's own messages.
+local function handle_check(d)
+    if not d or #d < 26 then return; end
+    local msg = rbits(d, 192, 15);
+    local sid = rbits(d, 64, 32);
+    if msg == 6 or msg == 20 then
+        sc.checks[sid], sc.incoming[sid] = nil, nil;
+        return;
+    end
+    if msg ~= 249 and (msg < 170 or msg > 178) then return; end
+    local p = AshitaCore:GetMemoryManager():GetParty();
+    if rbits(d, 32, 32) ~= p:GetMemberServerId(0) or sc.zone_id ~= p:GetMemberZone(0) then return; end
+    local con = msg == 249 and 8 or rbits(d, 128, 32) - 64;
+    if con >= 0 and (con <= 7 or msg == 249) then
+        local job, level = player_info();
+        sc.checks[sid] = { con = con, at = clock(), job = job, level = level };
+    end
+end
+
+-- Same variable-width target/result layout as sc_engine.decode_action. Party
+-- members hit by an area attack need not be the first target in the packet.
+local function attacks_party(d, cmd)
+    if cmd ~= 1 and cmd ~= 2 and cmd ~= 4 and cmd ~= 11 then return false; end
+    local pos, limit = 150, #d * 8;
+    for i = 1, rbits(d, 72, 6) do
+        if pos + 36 > limit then return false; end
+        local ours = sc.party_ids[rbits(d, pos, 32)];
+        local count = rbits(d, pos + 32, 4);
+        pos = pos + 36;
+        for j = 1, count do
+            if pos + 87 > limit then return false; end
+            local msg = rbits(d, pos + 44, 10);
+            -- Spells can also be friendly. Require a damage message.
+            if ours and (cmd ~= 4 or msg == 2 or msg == 252 or msg == 265 or msg == 648) then return true; end
+            pos = pos + 85;
+            pos = pos + 1 + rbits(d, pos, 1) * 37;
+            pos = pos + 1 + rbits(d, pos, 1) * 34;
+        end
+    end
+    return false;
+end
+
 local function handle_action(e)
     local d = e.data;
     if d == nil or #d < 15 or #d > 400 then return; end
     local cmd = rbits(d, 82, 4);
     local aid = rbits(d, 40, 32);
     -- combat signal for the linkshell: an action by a party member, or a monster action aimed at one (first target id @ bit 150)
-    if cmd ~= 0 and #d >= 20 then
+    if cmd ~= 0 and #d >= 23 then
+        -- Only a hostile action by this actor against our party, never TP, claim or proximity.
+        if not sc.party_ids[aid] and attacks_party(d, cmd) then
+            sc.incoming[aid] = clock();
+            sc.last_party_action = sc.incoming[aid];
+        end
         if sc.party_ids[aid] or (cmd ~= 5 and sc.party_ids[rbits(d, 150, 32)]) then sc.last_party_action = clock(); end
     end
     if cmd ~= 3 then return; end                                -- 3 = weapon skill finish
@@ -648,6 +732,7 @@ end
 ashita.events.register('packet_in', 'squadchatter_packet_in', function (e)
     if (not sc.enabled) or e.injected then return; end
     if e.id == 0x0028 then pcall(handle_action, e);
+    elseif e.id == 0x0029 then pcall(handle_check, e.data);
     elseif e.id == 0x0056 then pcall(handle_qlog, e);
     elseif e.id == 0x0057 then pcall(handle_weather, e);
     elseif e.id == 0x0032 then
@@ -798,22 +883,8 @@ local function read_nearby_cfg()
         if txt:match('"nearby_mobs_enabled"%s*:%s*false') then enabled = false; end
     end);
     if radius < 10 then radius = 10; end
-    if radius > 50 then radius = 50; end
+    if radius > 40 then radius = 40; end
     return radius, enabled;
-end
-
-local function get_ent(idx)
-    local ent = nil;
-    local ok = pcall(function ()
-        local mm = AshitaCore:GetMemoryManager();
-        local em = mm ~= nil and mm:GetEntity() or nil;
-        if em ~= nil and em.GetRawEntity ~= nil then ent = em:GetRawEntity(idx); end
-    end);
-    if (not ok) or ent == nil then
-        local ok2, e2 = pcall(GetEntity, idx);
-        if ok2 then ent = e2; end
-    end
-    return ent;
 end
 
 local function party_name_set()
@@ -833,53 +904,153 @@ local function party_name_set()
     return set;
 end
 
--- Returns a sorted list of 'Name|count|min_dist' strings (closest distinct mob types first, max 10).
-local function scan_nearby_mobs(radius)
-    local groups, order = {}, {};
-    local party = party_name_set();
-    for idx = 1, 0x8FF do
-        local ent = get_ent(idx);
-        if ent ~= nil then
-            local ok, name, flags, hp, d2, etype = pcall(function ()
-                return ent.Name, tonumber(ent.SpawnFlags), tonumber(ent.HPPercent), tonumber(ent.Distance),
-                       tonumber(ent.Type);
-            end);
-            local rflags = nil;
-            pcall(function ()
-                if ent.Render ~= nil then rflags = tonumber(ent.Render.Flags0); end
-            end);
-            if ok and name ~= nil then
-                name = tostring(name);
-                flags = flags or 0;
-                local is_mob = bit.band(flags, 0x10) ~= 0;          -- 0x10 = monster
-                local is_pc = bit.band(flags, 0x01) ~= 0;           -- 0x01 = player character
-                local is_npc = bit.band(flags, 0x20) ~= 0;          -- 0x20 = NPC / object
-                local alive = (hp == nil) or hp > 0;
-                local visible = (rflags == nil) or (bit.band(rflags, 0x200) == 0);
-                local dist = (d2 ~= nil and d2 >= 0) and math.sqrt(d2) or nil;
-                if #name > 0 and is_mob and not is_pc and not is_npc and alive and visible
-                   and dist ~= nil and dist <= radius and not party[name:lower()]
-                   and not (etype ~= nil and etype == 0 and hp == nil) then
-                    local key = name:lower();
-                    local g = groups[key];
-                    if g == nil then
-                        g = { name = name, count = 0, min = dist };
-                        groups[key] = g;
-                        order[#order + 1] = g;
-                    end
-                    g.count = g.count + 1;
-                    if dist < g.min then g.min = dist; end
-                end
+-- Named world objects only. Do not forward names of arbitrary NPCs or players.
+local places = {
+    ['the afflictor']=true, ['the mute']=true, ['heavy sliding door']=true, ['jail door']=true,
+    ['survival guide']=true, ['stone monument']=true, ['cermet headstone']=true,
+    ['cavernous maw']=true, ['telepoint']=true, ['shattered telepoint']=true,
+    ['signpost']=true, ['outpost']=true, ['planar rift']=true, ['proto-waypoint']=true,
+    ['waypoint']=true, ['dimensional portal']=true, ['runic portal']=true,
+    ['burning circle']=true, ['entry gate']=true, ['ancient apparatus']=true,
+    ['strange apparatus']=true, ['gate of the gods']=true, ['heavy iron gate']=true,
+    ['goblin footprint']=true, ['cargo ship door']=true, ['somnial threshold']=true,
+    ['mining point']=true, ['excavation point']=true, ['logging point']=true,
+    ['harvesting point']=true, ['armoury crate']=true, ['transcendental radiance']=true,
+    ['protocrystal']=true, ['runic seal']=true, ['runic lamp']=true, ['iron gate']=true,
+    ['memory flux']=true, ['rendezvous point']=true, ['legion portal']=true,
+    ['rune of release']=true, ['ancient lockbox']=true, ['lacuna whorl']=true,
+    ['dawn aureola']=true, ['twilight aureola']=true, ['hut door']=true,
+    ['treasure coffer']=true, ['hollowed pathway']=true, ['waterways overlook']=true,
+    ['antiquated sluice gate']=true, ['sluice gate']=true, ['entrance: coliseum']=true,
+    ['banishing gate']=true, ['crystal line']=true, ['elevator']=true,
+};
+local function landmark(name, sid)
+    if sid == 17748035 or sid == 17748038 then return 'Metalworks lift'; end
+    local n = name:lower();
+    if places[n] or n:match('^home point%s*#?%d*$') or n:match('^door:%s*%S')
+       or n:match('^gate:%s*%S') or n:match('^crag of ') or n:match(' protocrystal$')
+       or n:match('^apollyon coffer #%d+$') or n:match('^temenos coffer #%d+$') then return name; end
+end
+
+local function position(em, i)
+    if not i or i <= 0 then return; end
+    local x, y, z = em:GetLocalPositionX(i), em:GetLocalPositionY(i), em:GetLocalPositionZ(i);
+    if x and y and z then return {x,y,z}; end
+end
+
+-- Use the entity manager directly. A missing optional field must not discard the whole entity.
+local function scan_nearby_mobs(radius, now)
+    local mm = AshitaCore:GetMemoryManager();
+    local em, p = mm:GetEntity(), mm:GetParty();
+    local zid = p:GetMemberZone(0);
+    if not em or not zid or zid == 0 or zid ~= sc.zone_id then return {}, {}, 'unavailable', 'zone or entity manager'; end
+    local me = p:GetMemberTargetIndex(0);
+    if not me or me <= 0 or (p:GetMemberServerId(0) or 0) <= 0 or em:GetServerId(me) ~= p:GetMemberServerId(0) then
+        return {}, {}, 'unavailable', 'player loading';
+    end
+    local _, origin = pcall(position, em, me);
+    if type(origin) ~= 'table' then origin = nil; end
+    local job, level = player_info();
+    local party, pets = party_name_set(), {};
+    local rows, marks, seen = {}, {}, {};
+    local loaded, candidates, dead, outside, errors, old_filter = 0, 0, 0, 0, 0, 0;
+    local hidden, excluded, fallback, checked = 0, 0, 0, 0;
+    local target, target_diag;
+    pcall(function ()
+        local tg = mm:GetTarget();
+        target = tg:GetTargetIndex(tg:GetIsSubTargetActive() ~= 0 and 1 or 0);
+    end);
+    local function inspect(i)
+        local sid = em:GetServerId(i);
+        if not sid or sid <= 0 then return; end
+        local flags = em:GetSpawnFlags(i);
+        if not flags then errors = errors + 1; return; end
+        if bit.band(flags, 1) ~= 0 then
+            local ok, pet = pcall(em.GetPetTargetIndex, em, i);
+            if ok and pet and pet > 0 then pets[pet] = true; end
+            return;
+        end
+        if math.floor(sid / 4096) ~= 4096 + zid or sc.party_ids[sid] then return; end
+        loaded = loaded + 1;
+        local mob = bit.band(flags, 0x10) ~= 0;
+        if mob then candidates = candidates + 1; end
+        local ok, render = pcall(em.GetRenderFlags0, em, i);
+        if i == target then
+            target_diag = string.format(' target flags=0x%X render=%s', flags, tostring(ok and render or '?'));
+        end
+        if ok and render == 0 then hidden = hidden + 1; return; end
+        if mob then
+            local hp, status = em:GetHPPercent(i), em:GetStatus(i);
+            if i == target then target_diag = target_diag .. ' hp=' .. tostring(hp); end
+            if not hp then errors = errors + 1; return; end
+            if hp <= 0 or status == 2 or status == 3 then dead = dead + 1; return; end
+            if bit.band(flags, 0x20) ~= 0 or (ok and render and bit.band(render, 0x200) ~= 0) then
+                old_filter = old_filter + 1;
             end
         end
+        local dist;
+        if origin then
+            local valid, pos = pcall(position, em, i);
+            if valid and pos then
+                dist = math.sqrt((pos[1]-origin[1])^2 + (pos[2]-origin[2])^2 + (pos[3]-origin[3])^2);
+            end
+        end
+        if not dist then
+            fallback = fallback + 1;
+            local d2 = em:GetDistance(i);
+            if d2 and d2 >= 0 then dist = math.sqrt(d2); end
+        end
+        if not dist or dist ~= dist then errors = errors + 1; return; end
+        if i == target then target_diag = target_diag .. string.format(' %.1fy', dist); end
+        if dist > radius then
+            if mob then outside = outside + 1; end
+            return;
+        end
+        local name = tostring(em:GetName(i) or ''):gsub('[|%c]', ' '):gsub('%s+$', '');
+        if party[name:lower()] then excluded = excluded + 1; return; end
+        if not mob then
+            local place = landmark(name, sid);
+            if place then marks[#marks+1] = { name=place, sid=sid, dist=dist }; end
+            return;
+        end
+        if name == '' then errors = errors + 1; return; end
+        local check = sc.checks[sid];
+        if check and (now-check.at > 120 or job ~= check.job or level ~= check.level) then
+            sc.checks[sid], check = nil, nil;
+        end
+        if check then checked = checked + 1; end
+        local hit = sc.incoming[sid] and now-sc.incoming[sid] <= 6;
+        seen[sid] = true;
+        rows[#rows+1] = { name=name, sid=sid, idx=i, dist=dist, con=check and check.con or -1, hit=hit and 1 or 0 };
     end
-    table.sort(order, function (a, b) if a.min == b.min then return a.name < b.name; end return a.min < b.min; end);
-    local out = {};
-    for i = 1, math.min(#order, 10) do
-        local g = order[i];
-        out[#out + 1] = string.format('%s|%d|%.0f', g.name:gsub('[|]', ' '), g.count, g.min);
+    for i = 1, 0x8FF do
+        if not pcall(inspect, i) then errors = errors + 1; end
     end
-    return out;
+    for sid in pairs(sc.checks) do if not seen[sid] then sc.checks[sid] = nil; end end
+    for sid, at in pairs(sc.incoming) do if not seen[sid] or now-at > 6 then sc.incoming[sid] = nil; end end
+    local function closer(a,b)
+        if a.dist == b.dist then return a.sid < b.sid; end
+        return a.dist < b.dist;
+    end
+    table.sort(rows, closer);
+    table.sort(marks, closer);
+    local mobs, landmarks = {}, {};
+    for _, row in ipairs(rows) do
+        if pets[row.idx] then excluded = excluded + 1;
+        else
+            mobs[#mobs+1] = string.format('%s|1|%.1f|%d|%d|%d', row.name, row.dist, row.sid, row.con, row.hit);
+        end
+    end
+    for i = 1, math.min(#marks, 3) do
+        local m = marks[i];
+        landmarks[i] = string.format('%s|%.1f|%d', m.name, m.dist, m.sid);
+    end
+    local diag = string.format('loaded=%d monsters=%d dead=%d outside=%d oldMask=%d errors=%d',
+        loaded, candidates, dead, outside, old_filter, errors);
+    diag = diag .. string.format(' hidden=%d excluded=%d d2=%d checked=%d', hidden, excluded, fallback, checked)
+           .. (target_diag or '');
+    local state = (errors > 0 or loaded == 0) and 'partial' or 'ok';
+    return mobs, landmarks, state, diag;
 end
 
 local function poll_nearby(now)
@@ -887,13 +1058,16 @@ local function poll_nearby(now)
         sc.nearby_cfg_t = now;
         sc.nearby_radius, sc.nearby_enabled = read_nearby_cfg();
     end
-    if sc.nearby_enabled == false or not sc.hello_sent then return; end
-    local list = scan_nearby_mobs(sc.nearby_radius or 35);
-    local key = table.concat(list, ';');
+    if sc.nearby_enabled == false or not sc.hello_sent or not sc.enabled then return; end
+    local radius = sc.nearby_radius or 35;
+    local ok, list, marks, state, diag = pcall(scan_nearby_mobs, radius, now);
+    if not ok then list, marks, state, diag = {}, {}, 'unavailable', 'entity read failed'; end
+    local combat = (sc.engaged_out or now-sc.last_party_action < 6) and 'battle' or 'idle';
+    local key = state .. combat .. table.concat(list, ';') .. '/' .. table.concat(marks, ';');
     if key ~= sc.nearby_key or (now - (sc.nearby_sent_t or 0)) >= 5.0 then
-        sc.nearby_key = key;
-        sc.nearby_sent_t = now;
-        send({ t = 'nearby_mobs', radius = sc.nearby_radius or 35, mobs = list });
+        sc.nearby_key, sc.nearby_sent_t = key, now;
+        send({ t='nearby_mobs', zone=sc.zone_id, radius=radius, level=sc.main_level,
+               state=combat, mobs=list, landmarks=marks, scan=state, diag=diag });
     end
 end
 
@@ -936,6 +1110,7 @@ local function poll_state(now)
     if zid ~= nil and zid ~= 0 and zid ~= sc.zone_id then
         local first = (sc.zone_id == nil);
         sc.zone_id = zid;
+        sc.checks, sc.incoming, sc.nearby_key = {}, {}, nil;
         sc.tracked = {};
         sc.track_dirty = true;
         if not first then
@@ -986,6 +1161,10 @@ ashita.events.register('d3d_present', 'squadchatter_present', function ()
         n = n + 1;
     end
 
+    if now - (sc.last_vitals or -3) >= 3 then
+        sc.last_vitals = now;
+        pcall(poll_vitals);
+    end
     if now - sc.last_tp >= 0.5 then
         sc.last_tp = now;
         pcall(poll_tp);
@@ -1035,6 +1214,7 @@ end);
 ---------------------------------------------------------------------------
 local HELP = {
     '/sc narration on|off | window party|log   toggle *action* narration & chat window',
+    '/sc nearby                current sightings, landmarks and scan diagnostics',
     '/sc colors                preview action chat colours',
     '/sc say <text>            speak to the whole squad',
     '/sc who                   who is in the squad + talkativeness',
@@ -1046,6 +1226,7 @@ local HELP = {
     '/sc mood <name> <silent|quiet|normal|chatty>',
     '/sc interest <name> <topic> <0-1> [kw1,kw2]',
     '/sc chance <0-100>        ambient chatter rate',
+    '/sc tallies               show counts  |  /sc untrack <label>   stop one tally by its full name',
     '/sc ls <text>             talk in your linkshell  |  /sc ls recruit [name] [archetype] [style]  list kick set talk',
     '/sc sc off|minimal|normal|full | weapon <name> <type> | mute <name> | test',
     '/sc emotes on|off|test    squad & guests react to your emotes (/wave, /bow, /em ...)',
@@ -1080,6 +1261,7 @@ ashita.events.register('command', 'squadchatter_command', function (e)
     end
     if verb == 'on' or verb == 'off' then
         sc.enabled = (verb == 'on');
+        sc.checks, sc.incoming, sc.nearby_key = {}, {}, nil;
         sys('Capturing chat/events: ' .. (sc.enabled and 'ON' or 'OFF'));
         send({ t = 'cmd', line = verb });
         return;
@@ -1095,6 +1277,10 @@ ashita.events.register('command', 'squadchatter_command', function (e)
         return;
     end
 
+    if verb == 'nearby' or verb == 'mobs' then
+        sc.nearby_key = nil;
+        pcall(poll_nearby, clock());
+    end
     if verb == 'status' then
         sys(string.format('addon: %s | sent %d | received %d | folder %s',
             sc.enabled and 'on' or 'OFF', sc.out_count, sc.in_count, sc.dir or '?'));

@@ -79,7 +79,8 @@ class NamedReplies(unittest.TestCase):
         self.assertEqual(self.reply("*Lio smiles.* *Lio nods.* Wait."),['Lio smiles.','Wait.'])
         self.b.cfg['narration']['max_per_reply']=2
         self.assertEqual(self.reply("*Lio smiles.* *You nod.*"),['Lio smiles.','Rin nods.'])
-        for s in ["*He shakes his head.*","She smiles.","*They grin.*","*You*","*My*"]:
+        self.assertEqual(self.reply("*He shakes his head.*"), ["Lio shakes his head."])
+        for s in ["She smiles.","*They grin.*","*You*","*My*"]:
             self.assertEqual(self.reply(s),[],s)
         self.assertIn('dropped',str(bridge.log.call_args))
         self.b.cfg['narration']['enabled']=False

@@ -15,12 +15,13 @@ orig_speak = br.speak
 def spy(name, text, gap=None, is_member=True):
     SPOKEN.append((name, text, gap)); return orig_speak(name, text, gap=0.05)
 br.speak = spy
-REPLY["fn"] = lambda who, user: "%s here, ready." % who
+REPLY["fn"] = lambda who, user: "Give me a minute."
 
 # ---- the logged failure: Rino was just talked to, then "yall"
 chat("Rinonana, you ready?")
 flush(); SPOKEN.clear(); LOG.clear(); CALLS.clear()
 check("setup: Rinonana is the follow-up partner", br.conv_partner is not None and br.conv_partner.name == "Rinonana", br.conv_partner)
+REPLY["fn"] = lambda who, user: "%s here, ready." % who
 chat("what about the rest of you, yall ready to go?")
 flush()
 glog = [l for l in LOG if l.startswith("talekeeper: group chain")]

@@ -9,6 +9,7 @@ and plans group answer chains ("yall ..." -> who speaks, in what order, reacting
 Pure Python (no game access): the bridge feeds it data and asks it questions, which keeps it testable.
 """
 import json, os, re, time
+from typing import NamedTuple
 
 # ----------------------------------------------------------------------------- zone flavor
 WEATHER = {0: "clear skies", 1: "sunshine", 2: "clouds", 3: "fog", 4: "a hot spell", 5: "a heat wave", 6: "rain", 7: "a squall",
@@ -339,13 +340,441 @@ GREET_RE = re.compile(r"^\s*(hey|hi|hello|yo|hiya|howdy|greetings|good (morning|
 def is_group_address(text):
     """Words that speak to the whole group."""
     t = (text or "").strip()
-    if GROUP_RE.search(t):
+    if GROUP_RE.search(t.replace("\u2019", "'")):
         return True
     return False
 
 
 def is_bare_greeting(text):
     return bool(GREET_RE.match(text or ""))
+
+
+# Short turn-specific cues for dialogue. Keep these independent of authored names,
+# jobs and model choice. Topic matches only select existing facts, never create them.
+_TOPICS = {
+    "payment": r"gil|pay(?:ing|ment|s)?|paid|price[sd]?|costs?|charg(?:e[sd]?|ing)|fees?|rates?|discount|free|premium",
+    "craft": r"craft\w*|smith\w*|forg(?:e[ds]?|ing)|weld\w*|repair\w*|anvil|swords?|blades?|weapons?|armor",
+    "music": r"sing(?:s|ing)?|sang|song[s]?|music\w*|rhym\w*|verse[s]?|ballad[s]?|perform\w*|tune[s]?",
+    "danger": r"fugitives?|wanted|guards?|arrest\w*|hide|hiding|pursu\w*|outlaws?|disguise\w*",
+}
+_TOPICS = {key: re.compile(r"\b(?:" + value + r")\b", re.I) for key, value in _TOPICS.items()}
+_SMALL_TALK = set(("this that these those your yours they their them from have what when where with then "
+                   "some just will would could should that about there here make more like doing says said "
+                   "know want something really thanks ever been being into only other very").split())
+
+
+def picks_up(text, remark, speaker, player):
+    """Did the player invite the most recent aside into this conversation?"""
+    if re.search(r"\b(?:tell me more|what do you mean|what about (?:that|them)|go on|"
+                 r"why (?:is that|do you say that)|how so|you think so)\b", text, re.I):
+        return True
+    ignored = _SMALL_TALK | {speaker.casefold(), player.casefold(), "think", "good", "like", "love",
+                             "feel", "well", "time", "yeah", "adventuring", "again", "still", "haha"}
+    def terms(s):
+        return set(re.findall(r"[a-z]{4,}", s.casefold())) - ignored
+    return bool(terms(text) & terms(remark))
+
+
+_COMPANY = re.compile(r"\b(?:love|like|enjoy|miss|missed|happy|glad|lucky)\b.{0,64}\b(?:with you|with u|"
+                      r"having you|you're here|your company|by my side|you around|together)\b", re.I)
+_OPINION = re.compile(r"\b(?:you|u) (?:really )?(?:think|believe|feel|reckon) (?:that )?(?:i|i'm|ive|i've|my|we)\b", re.I)
+
+
+def personal_cue(text, listener):
+    if _COMPANY.search(text):
+        return ("%s is telling you they enjoy your company. Answer with how YOU feel about being with them. "
+                "Start with I. Let your bond and personality decide the feeling." % listener)
+    if _OPINION.search(text):
+        return ("%s is asking what you think of them. Stand by what you just said about them. "
+                "Tell them what you see in them and why. Use I for yourself and you for them." % listener)
+    return "Respond to what %s just said in one personal line, in your own voice." % listener
+
+
+def relationship_for(relationships, listener):
+    """Prefer the named relationship. Don't transfer feelings between people."""
+    for line in relationships:
+        name, sep, detail = line.partition(":")
+        if sep and name.strip().casefold() == listener.casefold():
+            return detail.strip()
+    for line in relationships:
+        if ":" not in line and re.search(r"\b" + re.escape(listener) + r"\b", line, re.I):
+            return line
+    return ""
+
+
+def _shared_favor(fact, speaker, listener):
+    """Require both a specific favor and an unambiguous refusal by the speaker."""
+    if not re.search(r"\b" + re.escape(listener) + r"(?:'s)?\b", fact, re.I):
+        return False
+    actor = r"(?:I|he|she|they|" + re.escape(speaker) + r")"
+    refusal = r"(?:refuses?|refused) to (?:take|accept) (?:any )?(?:gil|payment|money)\b"
+    if re.search(r"^" + actor + r"\s+" + refusal + r" for ", fact, re.I):
+        return True
+    # Subject omitted on sheets written as short biographical fragments.
+    action = r"(?:welded|repaired|fixed|made|forged|crafted|gave|healed|rescued|helped|saved|built|mended)"
+    return bool(re.search(r"^(?:" + actor + r"\s+)?" + action + r"\b[^.!?]+?\band " + refusal, fact, re.I))
+
+
+class SocialTurn(NamedTuple):
+    intent: str = ""
+    warm: bool = False
+    cue: str = ""
+    playful: bool = False
+    after_play: bool = False
+    subject: str = ""
+
+
+def answer_subject(last, current, listener):
+    """Bind a short confirmation to the subject of the preceding spoken line.
+
+    'You' in the companion's question becomes 'I' in the player's answer.
+    Don't infer an answer from a laugh, a quote or a new question.
+    """
+    if "?" in current or not last:
+        return "", ""
+    clean = current.lower().replace("\u2019", "'")
+    words = re.findall(r"[a-z]+(?:'[a-z]+)?", _LAUGH.sub(" ", clean))
+    if not words or len(words) > 6:
+        return "", ""
+    leading = words[0] if words[0] in ("yes", "yeah", "yep", "yup", "no", "nope", "nah") else ""
+    body = " ".join(words[1:] if leading else words)
+    # Take only a simple, unquoted, present-tense clause. Skip negative
+    # questions and competing referents instead of guessing their polarity.
+    clause = re.split(r"(?<=[.?!])\s+", last.strip())[-1].replace("\u2019", "'")
+    clause = re.sub(r",?\s+(?:aren't (?:you|we|i)|right|huh)\s*\?$", "?", clause, flags=re.I)
+    question = clause.endswith("?")
+    match = re.fullmatch(
+        r"(you're|you are|are you|i'm|i am|am i|we're|we are|are we|do you|do i|do we) "
+        r"([a-z][a-z '-]{0,55})[.!?]*", clause, re.I)
+    if not match or (not body and not question):
+        return "", ""
+    head, detail = match[1].lower(), match[2].strip()
+    if re.search(r"\b(?:not|never|i|you|we|he|she|they|or|but|because|if|when|that)\b|n't\b", detail, re.I):
+        return "", ""
+    subject = ("listener" if "you" in head else "both" if "we" in head else "speaker")
+    who, verb = {"listener": ("i", "am"), "speaker": ("you", "are"), "both": ("we", "are")}[subject]
+    if head.startswith("do "):
+        verb = "do"
+    if body and not re.fullmatch(who + r" (?:(?:really|sure|certainly) )?" + verb + r"(?: not)?|" +
+                                 who + (r" don't" if verb == "do" else r" aren't" if verb == "are" else r"'m not"), body):
+        return "", ""
+    negative = bool(re.search(r"(?:not|n't)$", body)) if body else leading in ("no", "nope", "nah")
+    if leading and (leading in ("no", "nope", "nah")) != negative:
+        return "", ""
+    target = {"listener": listener, "speaker": "yourself", "both": "the two of you"}[subject]
+    if verb == "do":
+        start = 'You asked about %s: "%s".' % (target, clause)
+    elif re.match(r"an? ", detail, re.I):
+        start = "You just called %s %s." % (target, detail)
+    else:
+        start = "You described %s as %s." % (target, detail)
+    reaction = "disagrees" if negative else "agrees"
+    if subject == "listener":
+        reaction += " about themself"
+    if _LAUGH.search(current):
+        reaction += " and is laughing with you"
+    address = {"listener": "Address %s as you." % listener,
+               "speaker": "Use I for yourself.", "both": "Use we for the two of you."}[subject]
+    response = "admission" if not negative and subject == "listener" and verb == "am" else "answer"
+    return subject, "%s %s %s. React to that %s in one short line. %s Keep your own voice." % (
+        start, listener, reaction, response, address)
+
+
+def reversed_followup(turn, speech):
+    """Only retry clear reversals of who made the observation."""
+    return bool(turn and turn.subject == "listener" and re.search(
+        r"\b(?:you (?:caught|got) me|you(?:'re| are) (?:calling|teasing) me|"
+        r"(?:you|you'd) (?:call|called) me that|(?:i'm|i am) the one you)\b",
+        speech.replace("\u2019", "'"), re.I))
+
+
+_LAUGH = re.compile(r"\b(?:ha(?:ha)*h?|he(?:he)+|lol+|lmao|giggles?|chuckles?|laughs?|laughing)\b", re.I)
+_APPRECIATION = re.compile(r"\b(?:means? (?:a lot|so much)|special to me|special .*to me|appreciate|thank you|thanks)\b|<3", re.I)
+_STOP = re.compile(r"\b(?:(?<!don't )(?<!never )(?<!can't )stop(?:[.!?,]|\s*[:;][)(D]|$|\s+(?:it|that|please|pok\w*|teas\w*|tickl\w*|jok\w*|laugh\w*)\b)|"
+                   r"please don't\b|don't (?:touch|poke|tease|joke|laugh)\b|leave me alone\b|back off\b|enough already\b)", re.I)
+_SERIOUS = re.compile(r"\b(?:"
+                      r"not (?:funny|okay|ok|playing|kidding|joking)|i(?:'m| am) (?:serious|hurt|upset|angry|scared)|"
+                      r"that hurt[s]?|no joke|be serious|you idiot|shut up|hate you|you suck|mock(?:s|ing)?|cruelly|bull(?:y|ies)|in pain|i need help)\b", re.I)
+_RESERVED = re.compile(r"\b(?:hostile|distrust\w*|despise\w*|enemy|resent\w*|estranged|antagonis\w*|defensive|touchy|"
+                       r"(?:trusts?|loves?) (?:nobody|no one)|"
+                       r"(?:can't|cannot|doesn't|won't) (?:stand|tolerate|enjoy) (?:\w+ ){0,3}(?:teas\w*|pok\w*|touch\w*)|"
+                       r"(?:no|never|not|without|lacks?|doesn't|isn't) (?:\w+ ){0,2}(?:warm\w*|close\w*|fond\w*|affection\w*|trust\w*|love\w*)|"
+                       r"(?:avoid\w*|hate\w*|dislike\w*|refuse\w*|uncomfortable|doesn't like|do not|never) "
+                       r"(?:\w+ ){0,4}(?:teas\w*|touch\w*|pok\w*|banter|jok\w*|flirt\w*))\b", re.I)
+_WARM = re.compile(r"\b(?:warm\w*|affection\w*|fond|close(?:ness)?|loves?|beloved|best friends?|dear friends?|"
+                   r"trusts?|trusted|like (?:family|siblings)|soft spot|softens|adores?)\b", re.I)
+
+
+# A standalone "how are you doing?" asks about the addressee. Keep this
+# narrower than "how": "how are you doing that?" asks about a method.
+_CHECKIN = re.compile(
+    r"\bhow(?:'s|s|'re|re)?\s+(?:(?:are|r|is|have)\s+)?"
+    r"(?:y'?all|ya'll|you(?: all| guys| two| lot| folks)?|u|ya|everyone|everybody|both of you)"
+    r"(?:\s+(?:doin['g]?|feelin['g]?|holding up|holdin' up|been(?: doing)?|getting on))?"
+    r"(?:\s+(?:today|tonight|this morning|this evening|lately|so far|right now))?"
+    r"(?:\s+(?:lol|haha|hehe))?[\W_]*$", re.I)
+
+
+def is_checkin(text):
+    text = (text or "").replace("\u2019", "'").strip()
+    m = _CHECKIN.search(text)
+    if not m or re.search(r"\b(?:asked|said|says|wonder|know|remember|tell me)\s*$", text[:m.start()], re.I):
+        return False
+    return not (_STOP.search(text) or _SERIOUS.search(text))
+
+
+def reversed_checkin(speech, listener):
+    """Catch a verdict on the asker, leaving self-reports and reciprocal questions intact."""
+    subject = r"(?:you(?:'re| are| seem| look| sound)?|your(?= doin)|ur|u(?: r)?|" + re.escape(listener) + r"(?:'s| is| seems| looks| sounds))"
+    for sentence in re.split(r"(?<=[.!?])\s+", speech.replace("\u2019", "'").strip()):
+        if sentence.endswith("?"):
+            continue
+        if re.search(r"(?:^|[,;]\s*|^(?:hey|well|oh|why)\s+)" + subject +
+                     r"\s+(?:(?:doin[g']?|looking|feeling|sounding)\s+)?"
+                     r"(?:(?:pretty|really|quite|just|so|very|much|a bit|a little)\s+)?"
+                     r"(?:well|good|great|fine|okay|ok|alright|all right|better|badly|poorly|wonderful|fantastic|"
+                     r"rough|tired|worn out|exhausted|worse|sick|unwell)\b", sentence, re.I):
+            return True
+    return False
+
+
+def social_turn(current, relation, personality="", voice="", previous="", gesture="", mood=""):
+    """Read the player's intent separately from what this mate feels about them."""
+    text = current.replace("\u2019", "'")
+    if _STOP.search(text):
+        return SocialTurn("stop", False, "The speaker is asking YOU to stop. End the banter now.")
+    if _SERIOUS.search(text):
+        return SocialTurn("serious", False, "Listen seriously to what they said, even if they laugh.")
+    check = re.search(r"\b(?:you|u|you're|ur)\s+(?:feeling |doing |seem (?:a little |a bit )?)?(?:ok(?:ay)?|alright|grumpy|upset|mad)\b", text, re.I)
+    laugh = bool(_LAUGH.search(text))
+    if is_checkin(text):
+        intent = "greeting"
+    elif check or mood == "grumpy" or (previous == "check" and re.fullmatch(
+            r"(?:really|you sure|are (?:you|u) sure|are you certain)[?!. ]*", text, re.I)):
+        intent = "check"
+    elif _APPRECIATION.search(text):
+        intent = "thanks"
+    elif gesture in ("laugh", "tease", "poke") or mood or re.search(
+            r"\b(?:bursts? (?:out laughing|into laughter)|playfully (?:pokes|teases))\b", text, re.I):
+        intent = "play"
+    elif re.search(r"\b(?:just (?:teasing|kidding|playing)|teasing you|i kid|(?:you(?:'re| are)?|someone'?s|somones) playful)\b", text, re.I):
+        intent = "play"
+    elif laugh and (_TOPICS["payment"].search(text) or re.search(r"\btripp?le\b", text, re.I)):
+        intent = "joke"
+    elif previous and re.search(r"[a-z]", text, re.I) and len(text.split()) <= 6 and re.fullmatch(
+            r"[\W_]*(?:(?:ha(?:ha)*h?|he(?:he)+|lol+|fine|okay|ok|alright|sure|fair|deal|you got me|yeah|really|oh)[\W_]+)*",
+            text + " ", re.I):
+        intent = "ease" if previous == "check" else "play"
+    elif laugh and len(text.split()) <= 5 and not re.search(r"\b(?:what|when|how|where|who|why|which|can|could|should|he|she|they)\b", text, re.I):
+        intent = "play"
+    else:
+        return SocialTurn()
+
+    # A surface manner (gruff, shy, formal) isn't a judgment about the listener.
+    # Prefer the specific bond over a general personality. Never borrow another bond.
+    reserved = _RESERVED.search(" ".join((relation, personality, voice)).replace("\u2019", "'"))
+    warm = bool(_WARM.search(relation) and not reserved)
+    # Playfulness can be part of a custom voice without implying affection.
+    traits = relation or " ".join((personality, voice))
+    playful = bool(not reserved and re.search(
+        r"\b(?:playful|fun[- ]loving|good[- ]humou?red|mischievous|jokester|"
+        r"(?:loves?|enjoys?|likes?) (?:\w+ ){0,2}(?:banter|being teased|jokes?))\b", traits, re.I)
+        and not re.search(r"\b(?:never|isn't|not|rarely|hardly) (?:\w+ ){0,2}playful\b", traits, re.I))
+    cues = {
+        "greeting": "A friendly hello. Share your own mood right now, in your usual way.",
+        "check": "They are checking on you. Answer how you feel honestly. A light laugh can soften a real concern.",
+        "thanks": "They appreciate you. Let them see how that lands with you.",
+        "joke": "They are playing along with a joke. Keep the joke between you two.",
+        "ease": "They accepted your answer. Let that concern settle and pick up their lighter tone.",
+        "play": "They are inviting a moment of play. React to the gesture or the joke itself.",
+    }
+    cue = cues[intent]
+    if reserved:
+        cue += " Keep your own limits and attitude toward them. You can decline or be reserved."
+    elif warm:
+        cue += " Let your warmth toward them come through in your own voice."
+        if intent == "ease":
+            cue += " They were looking out for you. Let them know you noticed, with a few words about your own mood."
+        elif intent in ("play", "joke"):
+            cue += " This is a shared joke. Enjoy it together. Aim any wit at the situation or yourself."
+    elif intent in ("play", "joke", "ease"):
+        if playful:
+            cue += " Take this as an invitation to banter. Use your own playful style and speak directly to them."
+        else:
+            cue += " How you take it depends on your personality and your history with them."
+    after_play = intent == "check" and warm and previous == "play"
+    if after_play:
+        cue += " Their laughter was part of the shared joke. Now they want to know how you feel."
+    return SocialTurn(intent, warm, cue, playful, after_play)
+
+
+def defensive_reply(turn, speech, gestures=(), listener=""):
+    """Only retry clear misreadings in friendly play. A stated boundary stands."""
+    if not speech or (turn.intent not in ("play", "ease", "joke", "thanks") and not turn.after_play):
+        return False
+    if not turn.warm and (not turn.playful or turn.intent == "thanks"):
+        return False
+    if re.search(r"\b(?:stop|please don't|don't touch|don't poke|uncomfortable|hurt|rather not|not in the mood|leave me alone|back off|need space|need a minute)\b", speech, re.I):
+        return False
+    # Explicitly enjoying a joke changes the meaning of a dry retort.
+    if re.search(r"\b(?:i (?:actually |really )?(?:love|like|enjoy) (?:it|that|this)|"
+                 r"you (?:do |always )?make me (?:smile|laugh)|you (?:got|caught) me|"
+                 r"i(?:'m| am) (?:just |only )?(?:teasing|kidding|joking))\b", speech, re.I):
+        return False
+    if turn.after_play:
+        # Preserve genuine answers about mood. Only challenge a new claim
+        # that this specific listener was ridiculing the speaker.
+        subject = "you" + ("|" + re.escape(listener) if listener else "")
+        return bool(re.search(r"\b(?:" + subject + r")(?:'re| were| are| just| burst out)? "
+                              r"(?:laugh(?:ed|ing)? at|mock(?:ed|ing)?) me\b", speech, re.I))
+    # A smile doesn't cancel a personal put-down or directions that explicitly
+    # describe a defensive delivery.
+    if re.search(r"\b(?:you(?:'re| are) (?:a (?:sore loser|bad judge of my mood)|bad at reading my mood|"
+                 r"(?:still |just )?trying to (?:lowball|provoke|guilt trip|mock|irritate) me)|"
+                 r"i should be angry|give you (?:a |an )?(?:good )?scolding|you(?:'re| are) laughing like a fool)\b", speech, re.I):
+        return True
+    # Dry delivery with a clear playful tell is a valid in-character response.
+    delivery = " ".join(gestures)
+    if (re.search(r"\b(?:grins?|chuckles?|winks?|laughs?|playfully|mock[- ]\w+)\b", delivery, re.I)
+            and not re.search(r"\b(?:defensive\w*|resent\w*|irritat\w*|angr\w*)\b", delivery, re.I)):
+        if not re.search(r"\b(?:annoy|mock me|irritate|leave me|guilt trip|i'm not (?:playing|being playful))\b", speech, re.I):
+            return False
+    if turn.intent == "ease" and re.search(
+            r"\byou(?:'re| are)?\b.{0,45}\b(?:mak(?:e|ing) me (?:grumpy|angry|mad|upset)|"
+            r"bring(?:ing)? out (?:the )?(?:grump|worst|anger|bad mood) in me|put(?:ting)? me in a bad mood)\b", speech, re.I):
+        return True
+    return bool(re.search(
+        r"\b(?:get(?:ting)? (?:under my skin|a rise out of me)|you think you're funny|you(?:'re| are) (?:just )?making it worse|"
+        r"(?:you(?:'re| are) |are you |^)(?:just |still )?trying to (?:annoy|provoke|distract|rattle|guilt trip|mock|irritate|wind up) me|"
+        r"(?:you(?:'re| are) |are you )(?:just |still )?(?:trying to )?(?:wind me up|push(?:ing)? my buttons|pick(?:ing)? a fight|"
+        r"(?:rattle|rattling|test|testing|get on|getting on|fray|fraying) my (?:nerves|patience))|"
+        r"you(?:'re| are) (?:making fun of|laughing at) me|you think .{0,45}means (?:something|anything) to me|"
+        r"i(?:'m| am) not (?:being |feeling )?(?:playful|playing)|"
+        r"leave me in peace|you can't rattle me|don't think you can rattle me)\b", speech, re.I))
+
+
+def dialogue_focus(speaker, listener, current, recent, relationships, hooks, voice, zone, backstory="", tone=None):
+    """The latest exchange wins. A short follow-up can borrow the preceding topic."""
+    favor = ""
+    relation = relationship_for(relationships, listener)
+    last = recent[-3:]
+    context = " ".join(last + [current])
+    exclude = _SMALL_TALK | {speaker.casefold(), listener.casefold()}
+
+    def terms(line):
+        return set(re.findall(r"[a-z]{4,}", line.casefold())) - exclude
+
+    def topics(line):
+        return {key for key, pattern in _TOPICS.items() if pattern.search(line)}
+
+    active = topics(current)
+    followup = (not is_checkin(current) and not active and len(terms(current)) <= 4 and
+                bool(re.search(r"\b(?:that|it|those|what|why|which|really|how|again|more|deal)\b", current, re.I)))
+    if followup:
+        active = topics(" ".join(last))
+    keywords = terms(current)
+    if followup:
+        keywords |= terms(context)
+
+    def relevance(fact):
+        overlap = keywords & terms(fact)
+        categories = active & topics(fact)
+        local = terms(zone or "") & terms(fact)
+        return 3 * len(overlap) + 2 * len(categories) + (3 if "payment" in categories else 0) + bool(local and (overlap or categories))
+
+    # In a shared saga, another character's exploits are not this speaker's.
+    personal = [line.strip() for line in re.split(r"(?<=[.!?])\s+", backstory)
+                if re.match(r"^(?:I|we|" + re.escape(speaker) + r")\b", line.strip(), re.I)]
+    best = max(hooks + personal, key=relevance, default="")
+    fact = best if best and relevance(best) else ""
+    cues = ["Speak as %s to %s. Use I for yourself and you for %s in dialogue." % (speaker, listener, listener)]
+    if relation:
+        cues.append("How you feel about %s: %s" % (listener, relation[:260]))
+    if tone is None:
+        tone = social_turn(current, relation, voice=voice)
+    if voice:
+        # The full voice is already in the sheet. Give an explicit "with X"
+        # exception priority over general mannerisms during a personal moment.
+        if tone.intent in ("play", "check", "ease"):
+            specific = [part for part in re.split(r"(?<=[.!?;])\s+", voice)
+                        if re.search(r"\b" + re.escape(listener) + r"\b", part, re.I)]
+            if specific:
+                voice = " ".join(specific)
+        cues.append("Your voice: " + voice[:210])
+    if fact and tone.intent not in ("play", "check", "ease", "greeting"):
+        cues.append("Relevant history: " + fact[:300])
+    if tone.intent == "stop":
+        return (cues[0] + " " + tone.cue + " " + listener + " is the one asking. "
+                "Acknowledge their request in a few words, in your own voice. No further actions.", "")
+    if tone.cue:
+        cues.append(tone.cue)
+    if tone.intent == "thanks":
+        if "craft" in active and re.search(r"\b(?:special|means? a lot)\b", current, re.I):
+            cues.append("They value your handiwork because YOU made it. Tell them how that feels to hear, in one short line.")
+    if (tone.intent == "joke" or (followup and not tone.intent and _LAUGH.search(context)
+                                   and "payment" in active and re.search(r"\b(?:tripp?le|deal|what|how much)\b", current, re.I))):
+        cues.append("Answer the teasing in your own temperament.")
+        if "payment" in active and fact and _TOPICS["payment"].search(fact) and re.search(r"\b" + re.escape(listener) + r"\b", fact, re.I):
+            cues.append("In ONE short line, play along with a callback to the actual payment in that memory. No made-up rates, debts or obligations.")
+            if _shared_favor(fact, speaker, listener):
+                favor = fact
+                cues.append("Name the specific favor and playfully ask them to remember how much you accepted for it. The answer was zero.")
+    return "\n".join(cues), favor
+
+
+def favor_mismatch(favor, listener, speech):
+    """Only check specific free-favor callbacks. Never require a rote line."""
+    if not favor or not speech:
+        return False
+    if re.search(r"\b(?:i'll take|i received|you (?:fixed|repaired|made|gave) (?:my|me))\b.{0,60}\bfor free\b", speech, re.I):
+        return True
+    # An explicit positive amount or a debt contradicts a recorded refusal.
+    if (re.search(r"\b(?:[1-9][\d,]*|one|ten|hundred|thousand) (?:gil|gold(?: pieces?)?)\b", speech, re.I)
+            and not re.search(r"\b(?:didn't|never|not even|wouldn't|refused|did not)\b.{0,36}\b(?:gil|gold(?: pieces?)?)\b", speech, re.I)):
+        return True
+    if re.search(r"\b(?:you owe me|i was owed|you still owe|you can afford|you can't afford)\b", speech, re.I) and not re.search(
+            r"\b(?:nothing|zero|0|free)\b", speech, re.I):
+        return True
+    # A correct zero-price reply can use a generic "repair" without
+    # naming the object again. Don't retry it into an invented price.
+    if re.search(r"\b(?:zero|0) gil\b", speech, re.I) and re.search(r"\b(?:a|the|that) repair\b", speech, re.I):
+        return False
+    # A named object from the recipient's possessive phrase distinguishes the
+    # favor from an unrelated weapon, quest or other recent subject.
+    match = re.search(r"\b" + re.escape(listener) + r"'s (.+?) and refus", favor, re.I)
+    if not match:
+        return False
+    nouns = set(re.findall(r"[a-z]{4,}", match[1].casefold())) - _SMALL_TALK
+    if not nouns or any(word in speech.casefold() for word in nouns):
+        return False
+    return bool(re.search(r"\b(?:remember|fix|repair|paid|charged|cost)\b", speech, re.I))
+
+
+def notebook_keepers(members, label):
+    """Choose once from the current crew. A tie means shared responsibility."""
+    scores = {}
+    for member in members:
+        sheet = member.data
+        # Shared backstories can describe someone else's habits. Only use
+        # personal fields and sentences that start with this member's name.
+        personal = [str(sheet.get(k) or "") for k in ("personality", "quirk", "goal")]
+        for hook in sheet.get("story_hooks") or sheet.get("hooks") or []:
+            personal.append(str(hook))
+        personal.extend(line for line in re.split(r"[.!?]", str(sheet.get("backstory", "")))
+                        if line.strip().lower().startswith(member.name.lower() + " "))
+        traits = " ".join(personal).lower()
+        if re.search(r"\b(?:hates?|refuses?|avoids?) (?:keeping |taking |to take )?(?:notes|records|count|bookkeeping)", traits):
+            continue
+        score = 5 if re.search(r"\b(?:notebook|bookworm|ledger|scribe|historian|bookkeeper|record keeper|field notes|keeps? (?:count|records|notes))\b", traits) else 0
+        if re.search(r"\b(?:meticulous|scholar|research\w*|studious|quartermaster|accountant|organized)\b", traits):
+            score += 2
+        if re.search(r"\b(?:hunter|tracker|bestiary|monster researcher)\b", traits):
+            score += 1
+        if re.search(r"\b" + re.escape(label.lower()) + r"\b", traits):
+            score += 1
+        scores[member.name] = score
+    best = max(scores.values(), default=0)
+    return sorted(name for name in scores if scores[name] == best)
 
 
 def plan_chain(members, text, rng, cfg, battle=False, named=()):

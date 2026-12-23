@@ -29,7 +29,7 @@ import traceback
 import urllib.error
 import urllib.request
 
-VERSION = "4.2.7"
+VERSION = "4.2.8"
 
 # --------------------------------------------------------------------------- paths
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -37,6 +37,7 @@ if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 HOME = os.path.dirname(os.path.abspath(__file__))
 import narration
+import awareness
 try:
     import forever_sync as fsync_mod
 except Exception:
@@ -79,9 +80,11 @@ DEFAULT_CONFIG = {
     "nearby_mobs_radius": 35,
     "nearby_mobs_enabled": True,
     "nearby_mobs_stale_seconds": 20,
-    "_nearby_mobs": "v4.2.7: the addon scans living monsters around you (read-only) so the squad only talks about mobs that are really there. nearby_mobs_radius: yalms, 10-50 (default 35). The list is forgotten on a zone change or if the addon stops reporting it for nearby_mobs_stale_seconds.",
-    "tallies": {"enabled": True, "announce": True,
-                "_help": "v4.2.7: squad notebook tallies saved in story\\tallies.json. Ask a mate in chat, e.g. 'Rino, track how many Quadav we kill in your notebook', or use /sc track <label> [mate]. Kill tallies count defeats from the chat log; other tallies are updated by talking, e.g. 'add 1 to the crystal count', 'mark down 2 more', 'that's 4 now'. announce: print a short system line when a tally changes."},
+    "nearby_reactions_enabled": True,
+    "nearby_reaction_cooldown_seconds": 75,
+    "_nearby_mobs": "Read-only observations within 10-40 yalms (default 35). Disable nearby_reactions_enabled to keep reports and questions only.",
+    "tallies": {"enabled": True, "announce": True, "report_delay_seconds": 2.0,
+                "_help": "v4.2.8 notebook. Try 'Rino, count three more Copper Quadav' or 'Everyone, keep track of how many Quadav we kill'. Set report_delay_seconds from 0 to 5 to group rapid kills. Turn announce off to mute automatic reports. Direct questions still work."},
     "skillchains": {"include_player": True, "exclude_mates": [], "exclude_caster_jobs": True,
                     "_help": "v4.2.7: who can be named as a skillchain partner. include_player: suggest chains between you (your equipped main-hand weapon) and a melee mate. exclude_mates: mate names left out of suggestions. exclude_caster_jobs: leave out WHM/BLM/SMN/BRD/SCH/GEO and healer/caster/mage roles. Change in game: /sc sc player on|off, /sc sc exclude <mate> on|off."},
     "callouts": {"verbosity": "normal", "min_gap_seconds": 3.0, "member_gap_seconds": 12.0, "tp_gap_seconds": 30.0,
@@ -102,7 +105,7 @@ DEFAULT_CONFIG = {
     "talekeeper": {"enabled": True, "player_story_share": 0.35,
                    "_help": "v3.4: the Tale Keeper picks every ambient topic from one prioritized blend: your own written story (story\\player_story.md, notes.md, /sc story add, current scene beats) first and never contradicted, then your current mission/quest, then the zone, then personal interests. player_story_share = share of ambient topics that come from your own story when you have written some (the rest splits zone 50 / mission 30 / interests 20)."},
     "emotes": {"enabled": True, "reply_style": "both", "cooldown_seconds": 3, "emote_line_chance": 60,
-               "_help": "v3.3: squad mates react when you emote at them (/wave, /bow, /em ...). reply_style: text = a spoken reply, emote = a fake emote line like 'Kade waves back.', both = spoken reply plus sometimes the emote line. cooldown_seconds: per mate, stops spam. emote_line_chance: % chance of the extra emote line when reply_style is both."},
+               "_help": "Pick text for a generated reply with a spoken fallback, emote for a preset gesture, or both for a generated reply with either fallback. In both mode emote_line_chance sets the percentage chance of a gesture when the model has no usable response outside battle. Each mate has a cooldown in seconds."},
     "implicit_address": {"enabled": True, "followup_seconds": 45, "group_second_reply_chance": 40,
                          "_help": "v3.3: with exactly one summoned squad mate, a party line without a name is treated as said to that mate and always gets a reply. followup_seconds: a line without a name soon after you talked to a mate goes to that mate. With 2+ mates, a greeting/question/'everyone' line gets 1-2 replies."},
     "event_chance": {"zone": 1.0, "level": 1.0, "ko": 1.0, "sc": 0.8, "defeat": 0.5, "item": 0.3},
@@ -141,11 +144,12 @@ EMOTES = {
     "bow":      {"phrases": ["bows courteously", "bows"], "does": "bows", "tone": "They are showing respect.", "back": "bows in return.", "canned": ["No need for that.", "Likewise."]},
     "cheer":    {"phrases": ["cheers"], "does": "cheers", "tone": "They are encouraging you.", "back": "cheers along.", "canned": ["Ha! Let's keep it up.", "That's the spirit."]},
     "clap":     {"phrases": ["claps", "applauds"], "does": "claps", "tone": "They are applauding.", "back": "claps.", "canned": ["Thanks.", "Appreciate it."]},
-    "laugh":    {"phrases": ["laughs", "laugh"], "does": "laughs", "tone": "They find something funny.", "back": "laughs.", "canned": ["Heh.", "What's so funny?"]},
+    "laugh":    {"phrases": ["bursts out laughing", "bursts into laughter", "starts laughing", "laughs out loud", "laughs", "laugh", "chuckles", "giggles"], "does": "laughs", "tone": "They find something funny. React to the last exchange.", "back": "laughs along.", "canned": ["Heh.", "Got you laughing, at least."]},
     "cry":      {"phrases": ["cries", "begins to cry", "bursts into tears"], "does": "cries", "tone": "They are sad; be kind.", "back": "looks concerned.", "canned": ["Hey... you alright?", "I'm here."]},
     "kneel":    {"phrases": ["kneels"], "does": "kneels", "tone": "They are kneeling before you.", "back": "nods solemnly.", "canned": ["Get up, {player}.", "Rise."]},
     "salute":   {"phrases": ["salutes"], "does": "salutes", "tone": "They are saluting you.", "back": "salutes.", "canned": ["Sir.", "At ease."]},
-    "poke":     {"phrases": ["pokes"], "does": "pokes", "tone": "They are poking you playfully.", "back": "pokes back.", "canned": ["Hey!", "What was that for?"]},
+    "tease":    {"phrases": ["teases", "playfully teases", "gently teases"], "does": "teases you", "tone": "They are teasing you. Respond in character.", "back": "grins back.", "canned": ["Oh, really?", "Is that so?"]},
+    "poke":     {"phrases": ["pokes", "playfully pokes", "gently pokes"], "does": "pokes", "tone": "They are poking you playfully.", "back": "pokes back.", "canned": ["Hey!", "What was that for?"]},
     "slap":     {"phrases": ["slaps"], "does": "slaps", "tone": "They slapped you; react with surprise.", "back": "rubs the spot.", "canned": ["Ow!", "Easy there."]},
     "hurray":   {"phrases": ["cheers with", "lets out a hurray", "hurrahs", "hurrays"], "does": "cheers hurray", "tone": "They are celebrating.", "back": "raises a fist.", "canned": ["Hurray!", "Yeah!"]},
     "no":       {"phrases": ["shakes", "shakes head"], "does": "shakes their head no", "tone": "They disagree.", "back": "shrugs.", "canned": ["No? Alright.", "Fair enough."]},
@@ -178,7 +182,7 @@ EMOTES = {
     "doubt":    {"phrases": ["looks doubtful", "motions doubtfully"], "does": "looks doubtful", "tone": "They are doubtful.", "back": "shrugs.", "canned": ["Trust me.", "You'll see."]},
     "huh":      {"phrases": ["shrugs", "looks confused"], "does": "looks confused", "tone": "They are confused.", "back": "tilts their head.", "canned": ["Hm?", "What is it?"]},
     "psych":    {"phrases": ["is psyched", "pumps"], "does": "is psyched up", "tone": "They are pumped up.", "back": "cracks their knuckles.", "canned": ["Let's go!", "Ready when you are."]},
-    "custom":   {"phrases": [], "does": "emotes", "tone": "React naturally.", "back": "nods.", "canned": ["Heh.", "Hm?", "Alright, {player}."]},
+    "custom":   {"phrases": [], "does": "emotes", "tone": "React to the gesture itself.", "back": "looks over.", "canned": ["Heh.", "Alright, {player}."]},
 }
 
 BROADCAST_WORDS = re.compile(r"\b(squad|party|everyone|everybody|guys|team|all of you|you all|y'all)\b", re.I)
@@ -752,13 +756,16 @@ class Memory:
         half = max(1.0, float(self.mc["ambient_half_life_minutes"])) * 60.0
         return e.weight * (0.5 ** ((t - e.ts) / half))
 
-    def context(self, who_label=None):
+    def context(self, who_label=None, personal=False):
         """(important lines, banter lines) - high-weight first, low-weight ambient mostly dropped.
         who_label(name) -> display name (v3.4: marks squad mates who are not with the party right now)."""
         mc = self.mc
         t = now()
         with self.lock:
-            items = list(self.entries)
+            # Filter at the source, before the always-keep-last rule. The session
+            # log still records overheard speech for diagnostics.
+            items = [e for e in self.entries if e.kind not in ("other", "squad_server", "npc")
+                     and (not personal or e.player)]
         keep, banter = [], []
         always = set(id(e) for e in items[-int(mc["context_always_last"]):]) if mc["context_always_last"] else set()
         for e in items:
@@ -771,6 +778,44 @@ class Memory:
         lab = who_label or (lambda w: w)
         fmt = lambda e: "%s: %s" % (lab(e.who), e.text)
         return [fmt(e) for e in keep], [fmt(e) for e in banter]
+
+    def last_direct(self, speaker, player, text):
+        """Only the immediately preceding personal reply can supply a missing subject."""
+        with self.lock:
+            turns = (e for e in reversed(self.entries) if e.kind not in ("scene", "event", "other", "npc"))
+            e = next(turns, None)
+            if e and e.kind == "player" and e.who == player and e.text == text:
+                e = next(turns, None)
+            aside = getattr(self, "last_callout", None)
+            if (e and e.kind == "squad" and e.player and e.who == speaker and
+                    0 <= now() - e.ts <= 90 and not (aside and aside.ts > e.ts)):
+                return e.text
+        return ""
+
+    def conversation(self, speaker, player, text):
+        """Recent turns with this speaker. Only bring in idle talk if answered."""
+        t = now()
+        with self.lock:
+            rows = [e for e in self.entries if 0 <= t - e.ts <= 300 and
+                    e.kind in ("player", "player_emote", "squad", "group", "reaction", "notebook")]
+        if rows and rows[-1].who == player and rows[-1].text == text:
+            rows.pop()  # already quoted in NOW
+        aside = getattr(self, "last_callout", None)
+        if aside and (not rows or aside.ts > rows[-1].ts):
+            rows.append(aside)
+        recent = []
+        for e in reversed(rows):
+            if e.who not in (player, speaker):
+                break
+            if not e.player or e.kind in ("reaction", "notebook"):
+                if not recent and t - e.ts <= 60 and tk_mod and tk_mod.picks_up(text, e.text, speaker, player):
+                    recent.append(e)
+                    break
+                continue
+            recent.append(e)
+            if len(recent) == 4:
+                break
+        return ["%s: %s" % (e.who, e.text) for e in reversed(recent)]
 
     # ---- recap / notes
     def recap_text(self):
@@ -843,8 +888,9 @@ class Memory:
         total = len(entries)
         player_n = sum(1 for e in entries if e[2])
         ratio = player_n / float(total)
-        high = [e for e in entries if e[1] >= mc["summary_min_weight"]]
-        amb = [e for e in entries if e[1] < mc["summary_min_weight"]][-int(mc["summary_ambient_max"]):]
+        # Both model and offline digest use the persisted participation flag,
+        # even for old logs and unusually high ambient weights.
+        high = [e for e in entries if e[2] and e[1] >= mc["summary_min_weight"]]
         stamp = time.strftime("%Y-%m-%d %H:%M")
         if len(high) < 2 or ratio < mc["session_min_ratio"]:
             text = "A quiet stretch; nothing you did changed the story."
@@ -852,7 +898,7 @@ class Memory:
             note = "quiet"
         else:
             weight = round(min(1.0, ratio + 0.2), 2)
-            text = self.llm_summary(high, amb) or self.digest(high)
+            text = self.llm_summary(high) or self.digest(high)
             note = "ok"
         append_text(P("story", "recap_auto.md"), "\n### %s (weight %.2f)\n%s\n" % (stamp, weight, text))
         self.state["summarized_offset"] = size
@@ -864,11 +910,10 @@ class Memory:
         lines = ["%s" % e[3] for e in high[-6:]]
         return " ".join(l if l.endswith((".", "!", "?")) else l + "." for l in lines)[:600]
 
-    def llm_summary(self, high, amb):
+    def llm_summary(self, high, amb=None):
         if self.cfg_get()["mode"] == "script" or not self.llm.available_hint():
             return None
-        key = "\n".join("- " + e[3] for e in high[-25:])
-        flavor = "\n".join("- " + e[3] for e in amb)
+        key = "\n".join("- " + e[3] for e in high[-25:] if e[2])
         extra = ""
         try:
             extra = self.summary_context() if callable(getattr(self, "summary_context", None)) else ""
@@ -877,17 +922,16 @@ class Memory:
         prompt = ("Write 2-3 plain sentences for a 'Previously on...' recap of a Final Fantasy XI-style adventure. "
                   "Use ONLY the KEY EVENTS below: things the player said, did, or was directly involved in. "
                   "Record concrete events: where the party went (zones), what they did or fought, and any mission or quest progress. "
-                  "The FLAVOR lines are idle banter between squad mates: do NOT turn them into plot, new facts, names or places. "
+                  "Omit greetings, casual check-ins, temporary health, fatigue, warnings and speculation. A plan is not proof of travel. "
                   "Do not describe moods, demeanor or personality, and never turn one joke or snarky line into a lasting trait. "
                   "Do not invent anything. Do not start with a heading like 'Here is a recap'.\n"
                   + (extra + "\n" if extra else "") +
-                  "\nKEY EVENTS:\n%s\n\nFLAVOR (not plot):\n%s\n"
-                  % (key, flavor or "(none)"))
+                  "\nKEY EVENTS:\n%s\n" % key)
         out = self.llm.chat([{"role": "system", "content": "You write short, faithful, factual story recaps."},
                              {"role": "user", "content": prompt}], num_predict=140, quiet=True)
         if not out:
             return None
-        out = clean_recap(out)[:700]
+        out = awareness.past_only(clean_recap(out))[:700]
         return out or None
 
 
@@ -1102,6 +1146,7 @@ class Bridge:
         self.vtime = None
         self.director = None
         self.story_log = None
+        self._gesture_turn = self._social_turn = None
         self.emote_last = {}
         self.emote_last_text = {}        # v3.3: mate name -> last emote reaction time
         self.conv_partner = None    # v3.3: mate the player last talked to
@@ -1147,9 +1192,7 @@ class Bridge:
                                                 self.story_log, tk_mod.PlayerStory(P("story")))
         except Exception as e:
             log("!! tale keeper director unavailable (%s) - the rest still works.\n%s" % (e, traceback.format_exc()))
-        self.nearby_mobs = None          # v4.2.7: list of {"name","count","min_dist"} or None if unknown
-        self.nearby_mobs_t = 0.0
-        self.nearby_mobs_radius = None
+        self.reset_nearby()
         self.recent_defeats = collections.deque(maxlen=6)   # v4.2.7: (time, mob) just defeated
         self.tallies = None
         if tallies_mod:
@@ -1270,6 +1313,8 @@ class Bridge:
         gap = cfgd["reply_delay_seconds"] if gap is None else gap
         t = base + gap * cfgd["delay_scale"]
         self.speech_end = t
+        if is_member and getattr(self, "party", None) and not isinstance(text, narration.Action):
+            self.vitals().warned.update(awareness.condition_keys(text, member_name, self.player, self.party or []))
         kind = "party" if is_member else "say"
         if isinstance(text, narration.Action):
             kind = text.kind
@@ -1456,19 +1501,21 @@ class Bridge:
             return self.w("w_reply_to_player"), True
         return float(gc["w_guest_with_player"] if player_involved else gc["w_guest"]), False
 
-    def guest_say(self, g, situation, player_involved):
+    def guest_say(self, g, situation, player_involved, emote=False):
         if self.mode() == "script":
             return None
-        raw = self.llm.chat(self.build_messages(g, situation))
-        lines = self.clean_reply(g, raw)
-        if player_involved and (self._is_parroted_reply(g, lines) == "example" or self._action_only(lines)):
+        raw = self.llm.chat(self.build_messages(g, situation, listener=self.player if player_involved else None))
+        lines = self.clean_reply(g, raw, responder_only=emote)
+        if player_involved and (self._is_parroted_reply(g, lines) == "example" or (not emote and self._action_only(lines))):
             log("(guest %s: example copy or action-only reply to player; retrying)" % g.name)
-            raw2 = self.llm.chat(self.build_messages(g, situation + " Answer %s directly with a short SPOKEN sentence in your own fresh words." % self.player))
-            lines2 = self.clean_reply(g, raw2)
+            raw2 = self.llm.chat(self.build_messages(g, situation + " Answer %s directly with a short SPOKEN sentence in your own fresh words." % self.player, listener=self.player))
+            lines2 = self.clean_reply(g, raw2, responder_only=emote)
             if lines2 and self._is_parroted_reply(g, lines2) != "example" and not self._action_only(lines2):
                 lines = lines2
             elif self._is_parroted_reply(g, lines) == "example":
                 lines = []
+        if emote:
+            lines = self.emote_response(lines)
         if not lines:
             return None
         w, canon = self.guest_weight(g, player_involved)
@@ -1755,17 +1802,55 @@ class Bridge:
                    "but never speak to them, call to them, give them orders, or say or suggest they are here." % ", ".join(ab))
         return s_
 
-    def build_messages(self, m, situation, topics=False):
+    def build_messages(self, m, situation, topics=False, listener=None, utterance=""):
+        messages, _, _ = self._compose_messages(m, situation, topics, listener, utterance)
+        return messages
+
+    _STORY_ASK = re.compile(r"\b(?:quests?|missions?|objectives?|story so far|recap|current goal|"
+                            r"where (?:are we headed|to next)|what(?:'s| is) (?:our|the) plan|what (?:do we do|is) next)\b", re.I)
+    _COUNT_ASK = re.compile(r"\b(?:tall(?:y|ies)|notebook|kill count|how many (?:kills|have we killed)|"
+                            r"(?:what(?:'s| is)|check) (?:our|the) count)\b", re.I)
+
+    def scouting_question(self, text):
+        # "Where are we on the quest?" and "how close are we as friends?"
+        # do not request a location or distance report.
+        topic = re.sub(r"\bwhere are we (?:on|with|in)\b|\bhow close (?:are we|are you and i) (?:as|to being)\b",
+                       "", text, flags=re.I)
+        return bool(awareness.TOPIC.search(topic) or any(
+            re.search(r"\b" + re.escape(x.name) + r"\b", text, re.I)
+            for x in getattr(self, "sightings", ()) if x.name))
+
+    def _compose_messages(self, m, situation, topics, listener, utterance):
+        favor = ""
         d = m.data
         mc = self.cfg["memory"]
-        world = self.world_text()
+        # A direct turn starts with the conversation. Opt into each source
+        # separately, so scouting doesn't bring in a notebook or quest recap.
+        direct = bool(listener and utterance and not getattr(m, "is_guest", False))
+        checkin = bool(direct and tk_mod and listener == self.player and tk_mod.is_checkin(utterance))
+        story = not direct or (not checkin and bool(self._STORY_ASK.search(utterance)))
+        scouting = direct and not checkin and self.scouting_question(utterance)
+        counting = direct and not checkin and self._COUNT_ASK.search(utterance)
+        world = self.world_text() if story else ""
         altonis_on = bool(self.packs and self.packs.active("altonis")) if getattr(self, "packs", None) else False
-        if altonis_on:
+        if altonis_on and story:
             world = self.filter_altonis_world(world)
         world = world[: int(mc["world_chars"])]
-        recap = self.mem.recap_text()
-        notes = self.mem.notes_text()
-        important, banter = self.mem.context(self.who_label)
+        recap = awareness.past_only(self.mem.recap_text()) if story else ""
+        notes = self.mem.notes_text() if story else ""
+        if checkin:
+            important, banter = [], []
+        elif direct and isinstance(self.mem, Memory):
+            important, banter = self.mem.conversation(m.name, listener, utterance), []
+        elif listener and isinstance(self.mem, Memory):
+            important, banter = self.mem.context(self.who_label, personal=True)
+        else:
+            important, banter = self.mem.context(self.who_label)
+        # Keep the player's own words. A companion's old warning is not a new observation.
+        def current_lines(rows):
+            return [row for row in rows if row.startswith((self.player or "") + ":") or
+                    awareness.past_only(row) == row.strip()]
+        important, banter = current_lines(important), current_lines(banter)
         mood = mood_label(m.talk)
         def _fp(val):
             s = str(val or "").strip()
@@ -1773,20 +1858,25 @@ class Bridge:
                 s = re.sub(r"\{(?:player|master)\}", self.player, s, flags=re.I)
             return s
 
-        def _fmt_list(val):
+        def _rows(val):
             if isinstance(val, dict):
-                return "; ".join("%s: %s" % (k, _fp(v)) for k, v in val.items() if str(v).strip())
+                return ["%s: %s" % (_fp(k), _fp(v)) for k, v in val.items() if str(v).strip()]
             if isinstance(val, list):
-                return "; ".join(_fp(x) for x in val if str(x).strip())
-            return _fp(val)
+                return [_fp(x) for x in val if str(x).strip()]
+            return [row.strip() for row in _fp(val).splitlines() if row.strip()]
 
         pers = _fp(d.get("personality", ""))
         quirk = _fp(d.get("quirk", ""))
         goal = _fp(d.get("goal", ""))
         fear = _fp(d.get("fear", ""))
         backstory = _fp(d.get("backstory", ""))
-        hooks = _fmt_list(d.get("story_hooks") or d.get("hooks"))
-        rels = _fmt_list(d.get("relationships"))
+        # Forever sync writes the active local override into story_hooks.
+        # Older sheets can still have a stale stock hooks array.
+        hook_rows = _rows(d.get("story_hooks") or d.get("hooks"))
+        rel_rows = _rows(d.get("relationships"))
+        hooks = "; ".join(hook_rows)
+        rels = "; ".join(rel_rows)
+        voice = _fp(d.get("speech_style") or d.get("voice"))
         if pers and not any((quirk, goal, fear, backstory, hooks, rels)):
             _lbls = ("Quirk", "Goal", "Fear", "Backstory", "Story hooks", "Relationships")
             _m = re.split(r"\s+(?=(?:Quirk|Goal|Fear|Backstory|Story hooks|Relationships):)", pers, flags=re.I)
@@ -1813,22 +1903,31 @@ class Bridge:
         ]
         if pers:
             sheet.append("PERSONALITY: %s" % pers)
-        if quirk:
+        # Keep the mate's temperament, voice and relationship. A casual hello
+        # doesn't call for a new incident to illustrate a history or story hook.
+        if quirk and not checkin:
             sheet.append("QUIRK: %s" % quirk)
-        if goal:
-            sheet.append("GOAL: %s" % goal)
-        if fear:
-            sheet.append("FEAR: %s" % fear)
-        if backstory:
-            sheet.append("BACKSTORY: %s" % backstory)
-        if hooks:
-            sheet.append("HOOKS: %s" % hooks)
+        if story:
+            if goal:
+                sheet.append("GOAL: %s" % goal)
+            if fear:
+                sheet.append("FEAR: %s" % fear)
+            if backstory:
+                sheet.append("BACKSTORY: %s" % backstory)
+            if hooks:
+                sheet.append("HOOKS: %s" % hooks)
+        if direct and tk_mod:
+            rels = tk_mod.relationship_for(rel_rows or rels.splitlines(), listener)
+            if rels:
+                rels = listener + ": " + rels
         if rels:
             sheet.append("RELATIONSHIPS: %s" % rels)
-        if any((quirk, goal, fear, backstory, hooks, rels)):
+        if story and any((quirk, goal, fear, backstory, hooks, rels)):
             sheet.append("Draw naturally on your backstory, quirks, hooks, and relationships when it fits the moment.")
-        if d.get("speech_style"):
-            sheet.append("Speech style: %s" % _fp(d.get("speech_style", "")))
+        if voice:
+            sheet.append("Speech style: %s" % voice)
+        if d.get("alignment"):
+            sheet.append("Alignment: " + _fp(d["alignment"]))
         if d.get("likes") or d.get("dislikes"):
             sheet.append("Likes: %s. Dislikes: %s." % (", ".join(_fp(x) for x in d.get("likes", [])), ", ".join(_fp(x) for x in d.get("dislikes", []))))
         sheet.extend([
@@ -1841,92 +1940,261 @@ class Bridge:
         sheet.append(STYLE_GUIDE[style])
         sheet.append("Keep the tone of that talk style, but always phrase replies yourself.")
         presence = self.presence_block(m)
-        canon = self.director.canon_block() if self.director else ""
-        system = self.era_rules(m) + "\n\n" + "\n".join(x for x in sheet if x.strip()) + \
-            "\n\nWORLD:\n" + world + ("\n\n" + canon if canon else "") + "\n\nSTORY SO FAR:\n" + (recap or "(the story has just begun)") + \
-            ("\n\nNOTES (canon):\n" + notes if notes else "") + "\n\n" + presence
+        canon = self.director.canon_block() if self.director and story else ""
+        system = self.era_rules(m) + "\n\n" + "\n".join(x for x in sheet if x.strip())
+        if story:
+            system += "\n\nWORLD:\n" + world + ("\n\n" + canon if canon else "")
+            system += "\n\nSTORY SO FAR:\n" + (recap or "(the story has just begun)")
+        system += ("\n\nNOTES (canon):\n" + notes if notes else "") + "\n\n" + presence
         loc = self.zone_name or "unknown"
-        if topics and self.director:
+        if story and topics and self.director:
             prog = self.director.progress_block()
             if prog:
                 system += "\n\n" + prog
             loc = self.director.zone_block(self.zone_name or "", self.weather_id, self.vtime) or loc
-        user = presence + "\n(%s is the player's character: %s)\n%s\n%s\n" % (self.player, self.player_info, self.pronoun_line(), ("LOCATION: " + loc) if not loc.startswith("ZONE:") else loc)
-        obj = self.objective_line()
-        if obj:
-            user += obj + "\n"
-        if altonis_on:
-            user += "ALTONIS:\n" + self.altonis_guidance() + "\n"
-        aware = self.awareness_block(m)
-        if aware:
-            user += aware + "\n"
-        if important:
-            user += "RECENT (important):\n" + "\n".join(important) + "\n"
-        if banter:
+        user = presence + "\n"
+        if story:
+            user += "\n(%s is the player's character: %s)\n%s\n%s\n" % (
+                self.player, self.player_info, self.pronoun_line(),
+                ("LOCATION: " + loc) if not loc.startswith("ZONE:") else loc)
+            obj = self.objective_line()
+            if obj:
+                user += obj + "\n"
+            if altonis_on:
+                user += "ALTONIS:\n" + self.altonis_guidance() + "\n"
+        if not direct or scouting:
+            user += "\n" + self.awareness_block(m, utterance, not direct or bool(counting)) + "\n"
+        elif counting and getattr(self, "tallies", None) and self.tallies_enabled():
+            user += "\n" + self.tallies.prompt_block(m.name) + "\n"
+        tone, gesture, mood_hint = None, "", ""
+        if listener and tk_mod and not getattr(m, "is_guest", False):
+            prev = getattr(self, "_social_turn", None)
+            previous = ""
+            if prev and prev[:2] == (m.name, listener) and 0 <= now() - prev[2] <= 90:
+                previous = prev[3]
+            turn = getattr(self, "_gesture_turn", None)
+            if listener == self.player:
+                if turn and turn[0] == m.name and utterance.startswith(listener + " "):
+                    gesture = turn[1]
+                elif self.gesture_followup(m, utterance):
+                    mood_hint = self._gesture_mood(utterance)
+            relation = tk_mod.relationship_for(rel_rows or rels.splitlines(), listener)
+            preferences = " ".join("dislikes " + _fp(item) for item in (d.get("dislikes") or []))
+            tone = tk_mod.social_turn(utterance, relation, pers + " " + preferences, voice, previous, gesture, mood_hint)
+            if (listener == self.player and isinstance(self.mem, Memory) and not gesture and
+                    tone.intent in ("", "play", "ease") and not getattr(self, "_in_group", False)):
+                last = self.mem.last_direct(m.name, listener, utterance)
+                subject, cue = tk_mod.answer_subject(last, utterance, listener)
+                if subject:
+                    tone = tone._replace(subject=subject, cue=cue)
+        if important and not (tone and tone.intent == "stop"):
+            recent = important
+            if tone and tone.intent in ("play", "check", "ease"):
+                # Keep the immediate response, including its gesture. Long histories
+                # otherwise bring closed topics back into short social exchanges.
+                recent = important[-4:]
+            user += "RECENT (important):\n" + "\n".join(recent) + "\n"
+        if banter and not listener:
             user += "BACKGROUND BANTER (flavor only, not plot):\n" + "\n".join(banter) + "\n"
-        user += "\nNOW: %s\nReply as %s:" % (situation, m.name)
-        return [{"role": "system", "content": system}, {"role": "user", "content": user}]
+        user += "\nNOW: %s\n" % situation
+        if tone is not None:
+            # Context text is already weighted and formatted by Memory.context.
+            participants = {m.name.casefold(), listener.casefold()}
+            exchange = [row.partition(":")[2].strip() for row in important
+                        if row.partition(":")[0].casefold() in participants]
+            if exchange and exchange[-1] == utterance:
+                exchange.pop()
+            focus, favor = tk_mod.dialogue_focus(m.name, listener, utterance, exchange,
+                                           rel_rows or rels.splitlines(), hook_rows or hooks.splitlines(),
+                                           voice, self.zone_name, backstory, tone)
+            # Laughter can answer a price joke without repeating the item.
+            # Reuse just the verified favor for this reaction, never another mate's.
+            if (previous == "joke" and gesture == "laugh" and tone.intent == "play"
+                    and not favor and len(prev) > 4 and prev[4]):
+                favor = prev[4]
+                focus += " They are laughing at the joke you shared. That favor was free and settled."
+            if tone.subject:
+                # The character sheet already carries the voice and relationship.
+                # A short answer needs the speaker roles more than a general joke cue.
+                focus = tone.cue
+            elif tone.intent in ("play", "check", "ease"):
+                if mood_hint and tone.intent == "play":
+                    focus += " After that %s, they are teasing YOU about being %s." % (turn[1], mood_hint)
+                if gesture:
+                    focus += " A small reaction to their %s can say enough." % gesture
+                focus += (" Stay with %s in this moment. One short line about what just happened between you. "
+                          "Use I when talking about yourself." % listener)
+            user += ("\n" if tone.subject else "\nTHIS EXCHANGE:\n") + focus + "\n"
+        if scouting:
+            user += ("Answer the question in one short spoken sentence. Use the location words given or your role's specific "
+                     "tactic. You cannot tell direction, intentions, movement or current HP. No extra mechanics.\n")
+        if checkin:
+            user += ("%s wants to hear how YOU, %s, are doing. Give a very short first-person reply to %s. "
+                     "Start with I or I'm. Just your mood or how it feels to see them. Use your own voice. "
+                     "Skip explanations, activities, plans and events.\n"
+                     % (listener, m.name, listener))
+        elif direct and not (tone and tone.subject) and not (story or scouting or counting or re.search(r"\b(?:hp|mp|health|healing|hurt|injured)\b", utterance, re.I)):
+            if tk_mod:
+                user += tk_mod.personal_cue(utterance, listener) + "\n"
+            user += "Stay on this subject. Leave plans and other business for later.\n"
+        elif not (tone and tone.subject):
+            user += self.vitals().prompt(now()) + "\n"
+        user += "Reply as %s:" % m.name
+        return [{"role": "system", "content": system}, {"role": "user", "content": user}], favor, tone
 
 
-    # ---- v4.2.7: nearby mob awareness + squad notebook tallies
+    # ---- v4.2.8: nearby mob awareness + squad notebook tallies
     MOB_RULE = ("MOBS: Only mention or react to monsters that are listed under 'Nearby mobs', that the party is fighting right now, "
                 "or that were just defeated. Never invent monsters or name a monster that is not there. A quest or mission title "
                 "(for example 'Lure of the Wildcat') is a name, not a creature.")
+
+    def vitals(self):
+        if not hasattr(self, "_vitals"):
+            self._vitals = awareness.PartyVitals()
+        return self._vitals
 
     def nearby_radius(self):
         try:
             r = int(float(self.cfg.get("nearby_mobs_radius", 35)))
         except (TypeError, ValueError):
             r = 35
-        return max(10, min(50, r))
+        return max(10, min(40, r))
+
+    def reset_nearby(self):
+        if isinstance(getattr(self, "mem", None), Memory):
+            self.mem.last_callout = None
+        self.nearby_mobs = None
+        self.nearby_mobs_t = 0.
+        self.nearby_mobs_radius = None
+        self.nearby_scan = ""
+        self.nearby_battle = None
+        self.sightings = []
+        self.encounters = awareness.Encounters()
+
+    def nearby_ttl(self):
+        try:
+            return max(1., min(60., float(self.cfg.get("nearby_mobs_stale_seconds", 20))))
+        except (TypeError, ValueError):
+            return 20.
 
     def on_nearby_mobs(self, ev):
-        mobs = []
-        for x in ev.get("mobs") or []:
-            try:
-                if isinstance(x, dict):
-                    name, count, dist = x.get("name"), x.get("count", 1), x.get("min_dist")
-                else:
-                    parts = str(x).split("|")
-                    name = parts[0]
-                    count = parts[1] if len(parts) > 1 else 1
-                    dist = parts[2] if len(parts) > 2 else None
-                name = re.sub(r"[\x00-\x1f\x7f-\xff]", "", str(name or "")).strip()
-                if not name:
-                    continue
-                mobs.append({"name": name, "count": max(1, int(count or 1)),
-                             "min_dist": int(float(dist)) if dist not in (None, "") else None})
-            except (TypeError, ValueError):
-                continue
-        mobs.sort(key=lambda d: (d["min_dist"] if d["min_dist"] is not None else 999))
-        self.nearby_mobs = mobs[:10]
-        self.nearby_mobs_t = now()
+        if not self.cfg.get("nearby_mobs_enabled", True):
+            self.reset_nearby()
+            return
+        if not hasattr(self, "encounters"):
+            self.reset_nearby()
+        modern = "scan" in ev
+        if ev.get("zone", self.zone_id) != self.zone_id or (modern and not ev.get("zone")):
+            return
+        t = now()
         try:
-            if ev.get("radius") is not None:
-                self.nearby_mobs_radius = int(ev.get("radius"))
+            stamp = float(ev.get("ts", t))
+            radius = min(self.nearby_radius(), max(10, int(ev.get("radius", self.nearby_radius()))))
+            level = int(ev.get("level") or self.player_level or 0)
+        except (TypeError, ValueError, OverflowError):
+            return
+        if not -1 <= t - stamp <= self.nearby_ttl() or stamp < self.nearby_mobs_t:
+            return
+        self.nearby_mobs_t, self.nearby_mobs_radius = stamp, radius
+        self.nearby_scan = ("%s %s" % (ev.get("scan", "legacy"), ev.get("diag", ""))).strip()
+        self.sightings, self.nearby_mobs = [], None
+        self.nearby_battle = ev["state"] == "battle" if ev.get("state") in ("battle", "idle") else None
+        if not modern:
+            # Old clients send species totals only. Empty legacy scans have no health indicator.
+            rows = []
+            for row in ev.get("mobs") or []:
+                try:
+                    if isinstance(row, dict):
+                        name, count, dist = row["name"], row.get("count", 1), row["min_dist"]
+                    else:
+                        name, count, dist = row.split("|")
+                    name = ascii_chat(name).strip()
+                    if name and 0 <= float(dist) <= radius and int(count) > 0:
+                        rows.append(dict(name=name, count=int(count), min_dist=float(dist)))
+                except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
+                    continue
+            self.nearby_mobs = sorted(rows, key=lambda x: x["min_dist"])[:10] or None
+            return
+        if ev["scan"] not in ("ok", "partial") or not isinstance(ev.get("mobs"), list):
+            return
+        ranges = awareness.level_ranges(self.forever_root(), self.zone_name) if ev["mobs"] else {}
+        self.sightings = awareness.read_sightings(ev, self.zone_id, radius, ranges, level)
+        groups = {}
+        for item in self.sightings:
+            if not item.landmark:
+                group = groups.setdefault(item.name, dict(name=item.name, count=0, min_dist=item.distance))
+                group["count"] += 1
+        if not groups and (ev["scan"] != "ok" or ev["mobs"]):
+            if not self.sightings:
+                return
+            # A measured landmark remains useful even when mob reads failed.
+            if not self.nearby_scan.startswith("partial"):
+                self.nearby_scan = "partial " + self.nearby_scan
+        self.nearby_mobs = list(groups.values())[:10]
+        candidates = self.encounters.update(self.sightings, t)
+        if candidates and t - stamp <= 3:
+            self.react_nearby(candidates, t, ev.get("state") == "battle")
+
+    def react_nearby(self, candidates, t, battle):
+        if (not self.enabled or not self.cfg.get("nearby_reactions_enabled", True)
+                or getattr(self, "cs_active", False) or not self.ai_allowed()
+                or self.party_step_aside() or self.ambient_deferred()
+                or any(x.get("batch") or (x.get("goal") or {}).get("state") == "pending"
+                       for x in getattr(getattr(self, "tallies", None), "tallies", ()))
+                or self.speech_end > t or (getattr(self, "events", None) and not self.events.empty())):
+            return
+        try:
+            cooldown = max(10., float(self.cfg.get("nearby_reaction_cooldown_seconds", 75)))
         except (TypeError, ValueError):
-            pass
+            cooldown = 75.
+        quiet = (battle or self.in_conversation() or t - self.last_player_t < 15 or t - self.last_ambient < self.cfg["ambient_cooldown_seconds"]
+                 or t - getattr(self, "last_sighting", 0) < cooldown)
+        # Serious incoming attacks have a separate limit so a landmark cannot mask them.
+        choices = [x for x in candidates if (x.urgent and t - getattr(self, "last_warning", 0) >= 25)
+                   or (not x.urgent and not quiet)]
+        if not choices:
+            return
+        item = max(choices, key=lambda x: (x.urgent, x.probability(.35), -x.distance))
+        pool = []
+        for m in self.active_members():
+            if m.talk > 0:
+                weight = m.talk * m.interest_factor(item.name, self.cfg)
+                if item.danger == "high" and awareness.role(m) == "tank":
+                    weight *= 1.6
+                pool.append((m, weight))
+        if not pool or self.rng.random() >= item.probability(float(self.cfg["chance"]) / 100):
+            return
+        m = self.weighted_pick(pool)
+        remark = awareness.callout(m, item, self.rng)
+        self.raw_emit("party", m.name, remark)
+        if isinstance(self.mem, Memory):
+            # Ephemeral, never added to the recap or permanent session history.
+            self.mem.last_callout = Entry(m.name, remark, 0, False, "reaction")
+        self.last_sighting = self.last_ambient = self.last_idle = t
+        if item.urgent:
+            self.last_warning = t
 
     def nearby_current(self):
-        """The fresh nearby-mob list, or None when unknown/stale."""
-        if getattr(self, "nearby_mobs", None) is None or not self.cfg.get("nearby_mobs_enabled", True):
-            return None
-        try:
-            stale = float(self.cfg.get("nearby_mobs_stale_seconds", 20))
-        except (TypeError, ValueError):
-            stale = 20.0
-        if now() - getattr(self, "nearby_mobs_t", 0.0) > stale:
+        if (not self.cfg.get("nearby_mobs_enabled", True)
+                or now() - getattr(self, "nearby_mobs_t", 0.) > self.nearby_ttl()):
             return None
         return self.nearby_mobs
 
-    def nearby_line(self):
+    def nearby_line(self, measured=True):
         cur = self.nearby_current()
         if cur is None:
             return ""
-        r = getattr(self, "nearby_mobs_radius", None) or self.nearby_radius()
+        r = self.nearby_mobs_radius or self.nearby_radius()
         if not cur:
-            return "Nearby mobs: none visible (safe/clear area)."
-        return "Nearby mobs (within %dy): %s." % (r, ", ".join("%dx %s" % (d["count"], d["name"]) for d in cur))
+            if getattr(self, "nearby_scan", "").startswith("partial"):
+                return "Nearby mobs: incomplete scan."
+            return "Nearby mobs: none detected within %dy." % r if measured else "Nearby mobs: none detected."
+        if not measured:
+            return "Nearby mobs: %s." % ", ".join(
+                "%dx %s (%s)" % (d["count"], d["name"], awareness.distance_words(d["min_dist"]))
+                for d in cur)
+        return "Nearby mobs (within %dy): %s." % (r, ", ".join(
+            "%dx %s (nearest %gy)" % (d["count"], d["name"], d["min_dist"]) for d in cur))
 
     def recently_defeated(self, seconds=90):
         t = now()
@@ -1936,22 +2204,46 @@ class Bridge:
                 out.append(mob)
         return out
 
-    def awareness_block(self, m=None):
+    def awareness_block(self, m=None, utterance="", notebook=True):
         lines = []
-        nl = self.nearby_line()
-        if nl:
-            lines.append(nl)
+        nl = self.nearby_line(measured=False)
+        items = getattr(self, "sightings", []) if nl else []
+        named = [x for x in items if x.name.lower() in utterance.lower()]
+        requested = awareness.TOPIC.search(utterance) or named
         rd = self.recently_defeated()
         if rd:
             lines.append("Just defeated: %s." % ", ".join(rd))
-        if getattr(self, "in_fight", False):
+        battle = getattr(self, "nearby_battle", None) if nl else None
+        if battle or (battle is None and getattr(self, "in_fight", False)):
             lines.append("The party is in combat right now.")
         tb = getattr(self, "tallies", None)
-        if tb is not None and self.tallies_enabled():
+        if notebook and tb is not None and self.tallies_enabled():
             blk = tb.prompt_block(getattr(m, "name", None))
             if blk:
                 lines.append(blk)
         lines.append(self.MOB_RULE)
+        if requested:
+            lines.append("Describe distance in everyday words only. Never give measurements or units, even when asked.")
+            if not nl:
+                lines.append("No reliable nearby scan. Say you cannot tell what is here.")
+            else:
+                places_only = re.search(r"\blandmarks?\b", utterance, re.I) and not named
+                if places_only:
+                    items = [x for x in items if x.landmark]
+                    lines.append("Name a landmark and say how close it feels. No guesses about its powers or effects."
+                                 if items else "No recognized landmark in range. Say so.")
+                else:
+                    lines.append(nl)
+                ranked = sorted(items, key=lambda x: (x not in named, not x.urgent, not x.boss, not x.landmark, x.distance))
+                for item in ranked[:8]:
+                    lines.append(("Landmark: " if item.landmark else "Sighting: ") + item.description())
+                boss = next((x for x in (named or ranked) if x.boss), None)
+                if boss and m:
+                    lines.append("Give this specific tactic as a plan in one sentence. Their current HP is unknown. "
+                                 + "For %s: %s" % (boss.name, awareness.tactics(m, boss)))
+                elif not places_only:
+                    lines.append("Keep distant things distant. Only report an attack if observed. Weaker foes merit a "
+                                 "casual remark. Be ready before pulling a dangerous foe. No invented abilities or HP.")
         return "\n".join(lines)
 
     def tallies_enabled(self):
@@ -1988,42 +2280,164 @@ class Bridge:
             return None
         return {"label": label, "kind": "kill", "tracked_by": "Squad"}
 
-    def tally_speech(self, text):
-        tb = getattr(self, "tallies", None)
-        if tb is None or not self.tallies_enabled():
-            return None
-        mates = self.tally_mates()
-        note = None
+    def notebook_line(self, names, message):
+        """Emit from the event worker in order, without a model round-trip or random chimes."""
+        present = {m.name: m for m in self.summoned_mates()}
+        speaker = next((n for n in names if n in present), None)
+        if not speaker or self.party_step_aside() or getattr(self, "cs_active", False):
+            self.say_sys("Notebook: " + message)
+        else:
+            traits = present[speaker].data
+            studious = re.search(r"\b(?:notebook|research\w*|scholar|field notes|bookworm)\b",
+                                 str(traits.get("personality", "")) + " " + str(traits.get("hooks", "")), re.I)
+            if studious:
+                message = message.replace("I'll keep count. ", "I've got my notebook ready. ")
+                if message.endswith("All done!"):
+                    message += " Marked the last one in my notes."
+            self.raw_emit("party", speaker, message)
+            self.mem.add(speaker, message, self.w("w_reply_to_player"), True, "notebook")
+        return message
+
+    def notebook_delay(self):
         try:
-            note = tb.handle_speech(text, mates)
-            if note is None and not tb.parse_create(text, mates):
-                # 'rino can u keep track for us ?' right after talking about a mob: use the recent lines for the label
-                low = text.lower()
-                if re.search(r"\b(keep (?:a )?(?:track|count|tally)|track (?:it|them|that|this)|keep track|count (?:them|it|for us))\b", low) \
-                        and not re.search(r"\b(stop|don't|dont)\b", low):
-                    for ts, prev in reversed(list(self.recent_player_lines)):
-                        if now() - ts > 120:
-                            break
-                        req = self.tally_label_from_context(prev)
-                        if req:
-                            mm = re.search(r"\b(?:killed|defeated|got)\s+(\d+)\b", prev.lower())
-                            start = int(mm.group(1)) if mm else 0
-                            who = tallies_mod.mate_in(text, mates) or req["tracked_by"]
-                            t, created = tb.add(req["label"], "kill" if tallies_mod.KILL_WORDS.search(prev) else req["kind"], who, start)
-                            if t:
-                                note = "%s is %s %s%s: %d" % (t["tracked_by"] if t["tracked_by"] != "Squad" else "The squad",
-                                                              "now tracking" if created else "tracking", t["label"],
-                                                              " kills" if t["kind"] == "kill" else "", int(t["count"]))
-                            break
-        except Exception as e:
-            log("!! tally speech failed (%s)" % e)
-            note = None
+            return min(5.0, max(0.0, float(self.cfg["tallies"].get("report_delay_seconds", 2))))
+        except (KeyError, AttributeError, ValueError, TypeError):
+            return 2.0
+
+    def flush_goals(self, event_ts=None):
+        """Only the worker mutates the book. A fixed window prevents starvation during long fights."""
+        book = getattr(self, "tallies", None)
+        if not book or not self.tallies_enabled() or getattr(self, "cs_active", False):
+            return
+        for entry in book.tallies:
+            goal = entry.get("goal")
+            completed = goal and goal["state"] == "pending"
+            batch = entry.get("batch")
+            if not batch and not completed:
+                continue
+            if batch:
+                first = batch.get("first")
+                if event_ts is not None and first is not None:
+                    if event_ts - first < self.notebook_delay():
+                        continue
+                elif book.clock() < batch["due"]:
+                    continue
+            amount = batch["n"] if batch else 1
+            if self.tallies_announce():
+                if completed or amount > 1:
+                    lead = "Wow, %d of them at once! " % amount if amount > 1 else ""
+                    self.notebook_line(tallies_mod.keepers_of(entry), lead + tallies_mod.report(entry))
+                elif not goal:
+                    self.say_sys("Tally: " + book.fmt(entry))
+            if completed:
+                goal["state"] = "done"
+            entry.pop("batch", None)
+            book.save()
+
+    def tally_speech(self, text):
+        book = getattr(self, "tallies", None)
+        if book is None or not self.tallies_enabled():
+            return None
+        try:
+            note = self.notebook_request(tallies_mod.normalize_request(text))
+        except OSError as exc:
+            log("!! notebook write failed: %s" % exc)
+            self.say_sys("Notebook unavailable. Check the bridge log before continuing.")
+            return "unavailable"
         self.recent_player_lines.append((now(), text))
         if note:
             log("tally: " + note)
-            if self.tallies_announce():
-                self.say_sys("Notebook: " + note)
         return note
+
+    def notebook_request(self, text):
+        book = self.tallies
+        mates = self.tally_mates()
+        named = tallies_mod.addressed_keepers(text, mates)
+        present = self.summoned_mates()
+        available = [m.name for m in present]
+        low = text.lower()
+        negative = re.search(r"\b(stop|quit|don't|dont|do not|no longer|reset|untrack|remove|delete)\b", low)
+        if negative and re.search(r"\b(?:don't|dont|do not|quit|no longer)\b", low):
+            return None
+        track = tallies_mod.TRACK.search(text) and not negative
+        goal = tallies_mod.goal_request(text, mates) if track else None
+        request = book.parse_create(text, mates) if not negative else None
+        if not goal and not request:
+            result = book.query(text, mates)
+            if result is not None:
+                entry, clarification = result
+                names = named or (tallies_mod.keepers_of(entry) if entry else [])
+                response = self.notebook_line(names, clarification or tallies_mod.report(entry))
+                # The direct answer supersedes queued progress for these kills.
+                if entry and entry.pop("batch", None):
+                    if entry.get("goal", {}).get("state") == "pending":
+                        entry["goal"]["state"] = "done"
+                    book.save()
+                return response
+            if re.search(r"\btake over (?:the count|the tally|for)\b", low) and named:
+                old = tallies_mod.mate_in(low.split("take over for")[-1], mates) if "take over for" in low else None
+                new = [n for n in named if n != old]
+                options = [t for t in book.tallies if not old or old in tallies_mod.keepers_of(t)]
+                if len(options) != 1 or len(new) != 1 or new[0] not in available:
+                    return self.notebook_line([], "Which tally and which present keeper?")
+                entry = options[0]
+                entry.update(keepers=new, tracked_by=new[0])
+                book.save()
+                return self.notebook_line(new, "I'll take over. " + tallies_mod.report(entry))
+            if track and re.search(r"\b(keep (?:a )?(?:track|count|tally)|track (?:it|them|that|this)|count (?:them|it|for us))\b", low):
+                for ts, prev in reversed(self.recent_player_lines):
+                    if now() - ts > 120:
+                        break
+                    goal = tallies_mod.goal_request(prev, mates)
+                    request = goal or self.tally_label_from_context(prev)
+                    if request:
+                        start = re.search(r"\b(?:killed|defeated|got)\s+(\d+)\b", prev, re.I)
+                        if start:
+                            request.update(count=int(start[1]), total=True)
+                        break
+                if not request:
+                    return self.notebook_line(named, "What should I count?")
+        req = goal or request
+        if not req:
+            note = book.handle_speech(text, mates)
+            if note and self.tallies_announce():
+                self.say_sys("Notebook: " + note)
+            return note
+        if re.search(r"\b\w+'s kills\b", low):
+            return self.notebook_line(named, "I can count party kills. Which monster?")
+        if any(n not in available for n in named):
+            return self.notebook_line([], "That keeper isn't here. Who should keep count?")
+        if named:
+            names = named
+        elif tallies_mod.GROUP.search(text):
+            names = available
+        else:
+            existing = book.exact(req["label"])
+            if existing:
+                names = tallies_mod.keepers_of(existing)
+            else:
+                names = tk_mod.notebook_keepers(present, req["label"]) if tk_mod else available
+        entry, _ = book.add(req["label"], req["kind"], count=req.get("count", 0),
+                            keepers=names, goal=req.get("goal"), total=req.get("total", False))
+        if entry is None:
+            return self.notebook_line(named, "What should I count?")
+        if len(names) == 2:
+            ack = "%s and I will keep count. " % names[1]
+        elif len(names) > 2:
+            ack = "We'll keep count together. "
+        else:
+            ack = "I'll keep count. " if names else "Tracking. "
+        message = ack + tallies_mod.report(entry)
+        if self.tallies_announce():
+            self.notebook_line(names, message)
+        return message
+
+    def notebook_chat(self, text):
+        if not self.tally_speech(text):
+            return False
+        self._gesture_turn = self._social_turn = None
+        self.touch_player()
+        return True
 
     # ---- v4.2.6: player pronouns, live mission/quest objective, Port Altonis gating
     RACE_PRONOUNS = {1: "he/him", 2: "she/her", 3: "he/him", 4: "she/her", 5: "he/him", 6: "she/her", 7: "she/her", 8: "he/him"}
@@ -2196,11 +2610,13 @@ class Bridge:
                 keep.append(sent)
         return " ".join(keep), hit
 
-    def action_parts(self, m, text, scripted=False):
+    def action_parts(self, m, text, scripted=False, responder_only=False):
         names = [a.name for a in getattr(self, "members", ())]
         names.extend(getattr(g, "name", "") for g in getattr(self, "guests", {}).values())
+        settings = narration.options(self.cfg)
+        settings["responder_only"] = responder_only
         return narration.parts(text, getattr(m, "name", ""), getattr(self, "player", ""),
-                               getattr(m, "data", {}), names, narration.options(self.cfg),
+                               getattr(m, "data", {}), names, settings,
                                split_sentences, log, scripted)
 
     _SELF_ANSWER_RE = re.compile(
@@ -2227,7 +2643,7 @@ class Bridge:
             out.append(line)
         return out
 
-    def clean_reply(self, m, text, truncated=False):
+    def clean_reply(self, m, text, truncated=False, responder_only=False):
         if not text:
             return []
         # Cut off fake multi-speaker dialogue if the model wrote a second speaker on a new line.
@@ -2244,6 +2660,10 @@ class Bridge:
         text = text.strip(" \"'")
         if not text or text.strip(". ") == "" or re.search(r"\b(as an ai|language model|ollama|i cannot roleplay)\b", text, re.I):
             return []
+        book = getattr(self, "tallies", None)
+        if book and book.tallies and self.tallies_enabled() and tallies_mod.generated_count(text, book.tallies):
+            log("(discarded model-generated notebook claim)")
+            return []
         text, hit = self.drop_absent_addressed(text)
         self._tl.absent_hit = hit
         if hit:
@@ -2252,7 +2672,7 @@ class Bridge:
             return []
         maximum = int(self.cfg["max_reply_lines"])
         width = int(self.cfg["max_reply_chars"])
-        parts = list(self.action_parts(m, text))
+        parts = list(self.action_parts(m, text, responder_only=responder_only))
         if not any(isinstance(p, narration.Action) for p in parts):
             plain = " ".join(parts)
             return self._trim_self_qa(finalize_reply(plain, width, maximum, truncated, sentence_limit(width, self.cfg))) if plain else []
@@ -2370,14 +2790,81 @@ class Bridge:
     def _action_only(lines):
         return bool(lines) and all(isinstance(l, narration.Action) for l in lines)
 
-    def gen_lines(self, m, situation, topics=False, needs_speech=False):
+    def _direct_reply(self, m, raw, truncated, listener, responder_only):
+        lines = self.clean_reply(m, raw, truncated, responder_only=responder_only)
+        if not listener or not lines or not tk_mod:
+            return lines
+        # Avoid addressing someone by a third-person description from their sheet.
+        rels = m.data.get("relationships") or []
+        if isinstance(rels, dict):
+            rels = ["%s: %s" % pair for pair in rels.items()]
+        if isinstance(rels, str):
+            rels = rels.splitlines()
+        rows = [re.sub(r"\{(?:player|master)\}", self.player, str(row), flags=re.I) for row in rels]
+        relation = tk_mod.relationship_for(rows, listener)
+        label = re.match(r"^(?:his|her|their) [\w'-]+(?: [\w'-]+)?(?=\.|$)", relation, re.I)
+        if label:
+            address = re.compile(r",\s*" + re.escape(label[0]) + r"(?=[.?!]|$)", re.I)
+            return [line if isinstance(line, narration.Action) else address.sub("", line) for line in lines]
+        return lines
+
+    @staticmethod
+    def _friendly_parts(tone, lines, listener):
+        """Keep a usable reply after the single retry, without reciting a second accusation."""
+        if not tone or not lines:
+            return lines
+        gestures = [line for line in lines if isinstance(line, narration.Action)]
+        speech = " ".join(line for line in lines if not isinstance(line, narration.Action))
+        if not tk_mod.defensive_reply(tone, speech, gestures, listener):
+            return lines
+        kept = []
+        for line in lines:
+            if isinstance(line, narration.Action):
+                kept.append(line)
+                continue
+            sentences = split_sentences(line)
+            clean = " ".join(s for s in sentences if not tk_mod.defensive_reply(tone, s, gestures, listener))
+            if clean:
+                kept.append(clean)
+        log("(removed defensive phrasing after retry)")
+        return kept
+
+    _PIVOT = re.compile(r"\b(?:(?:let's|let us|we (?:should|need to|better)) (?:get|keep) moving|"
+                        r"(?:won't|aren't going to) defeat themselves)\b", re.I)
+
+    def _stay_on_subject(self, parts, question, prompt):
+        """Remove unsolicited hunt instructions without losing a valid personal line."""
+        if not parts or re.search(r"\b(?:moving|move|go|hunt|hunting|fight|kill|pull|leave|travel)\b", question, re.I):
+            return parts
+        labels = [t["label"] for t in getattr(getattr(self, "tallies", None), "tallies", ())
+                  if t.get("label") and t["label"].casefold() not in prompt.casefold()]
+        def pivot(sentence):
+            return self._PIVOT.search(sentence) or any(
+                re.search(r"\b" + re.escape(label) + r"\b", sentence, re.I) for label in labels)
+        kept = []
+        for part in parts:
+            if isinstance(part, narration.Action):
+                if not pivot(part):
+                    kept.append(part)
+            else:
+                clean = " ".join(s for s in split_sentences(part) if not pivot(s))
+                if clean:
+                    kept.append(clean)
+        return kept
+
+    def gen_lines(self, m, situation, topics=False, needs_speech=False, listener=None, utterance=""):
         """Ask the model once; retry once on absent mate, truncation, empty post-filter, verbatim parroting,
         or (when needs_speech) an action-only reply to direct player speech."""
-        msgs = self.build_messages(m, situation, topics)
+        msgs, favor, tone = self._compose_messages(m, situation, topics, listener, utterance)
         raw = self.llm.chat(msgs)
         trunc = self.llm.was_truncated()
         self._tl.absent_hit = []
-        lines = self.clean_reply(m, raw, trunc)
+        turn = getattr(self, "_gesture_turn", None)
+        emote = bool(turn and turn[0] == m.name and listener and utterance.startswith(listener + " "))
+        responder_only = emote or bool(listener == self.player and tone and tone.intent)
+        lines = self._direct_reply(m, raw, trunc, listener, responder_only)
+        if tone and tone.intent == "stop":
+            lines = [line for line in lines if not isinstance(line, narration.Action)]
         hit = list(getattr(self._tl, "absent_hit", []) or [])
         parroted = self._is_parroted_reply(m, lines)
         if parroted:
@@ -2386,47 +2873,156 @@ class Bridge:
         action_only = bool(needs_speech and self._action_only(lines))
         if action_only:
             log("(action-only reply to player speech from %s; asking for spoken words) %s" % (m.name, " / ".join(lines)))
-        if hit or parroted or empty_after_filter or action_only:
+        speech = " ".join(line for line in (lines or []) if not isinstance(line, narration.Action))
+        drift = (tone and tone.intent == "play" and listener == self.player and self.gesture_followup(m, utterance) and
+                 re.match(r"^(?:he is|she is|they are|he's|she's|they're)\b", speech, re.I))
+        mismatch = favor and tk_mod.favor_mismatch(favor, listener, speech)
+        defensive = tone and tk_mod.defensive_reply(
+            tone, speech, [line for line in lines or [] if isinstance(line, narration.Action)], listener)
+        def ungrounded(parts):
+            return self.vitals().reject(" ".join(parts or []), m.name, self.player, self.party or [], utterance or "", now())
+        checkin = bool(tone and tone.intent == "greeting" and listener == self.player)
+        def reversed_answer(parts):
+            words = " ".join(l for l in parts or [] if not isinstance(l, narration.Action))
+            return ((checkin and tk_mod.reversed_checkin(words, listener))
+                    or (tone and tk_mod.reversed_followup(tone, words)))
+        reversed_subject = reversed_answer(lines)
+        false_alarm = ungrounded(lines)
+        personal = (listener == self.player and utterance and not getattr(m, "is_guest", False)
+                    and not (self.scouting_question(utterance) or self._COUNT_ASK.search(utterance)
+                             or self._STORY_ASK.search(utterance)))
+        def on_subject(parts):
+            return self._stay_on_subject(parts, utterance, msgs[1]["content"]) if personal else parts
+        kept = on_subject(lines)
+        pivot = kept != lines
+        if pivot:
+            lines = None if needs_speech and self._action_only(kept) else kept
+            action_only = False
+        if false_alarm or reversed_subject:
+            lines = None
+            action_only = False
+        if hit or parroted or empty_after_filter or action_only or mismatch or drift or defensive or false_alarm or reversed_subject or pivot:
             extra = ""
+            if pivot:
+                log("(retrying unrelated topic change for %s)" % m.name)
+                extra += " Answer only their last remark. Give one personal sentence without changing the subject."
+            if reversed_subject and not checkin:
+                log("(retrying swapped follow-up subject for %s)" % m.name)
+                extra += " You made the observation about %s. They are answering you. Keep the focus on them." % listener
+            elif reversed_subject:
+                log("(retrying reversed check-in for %s)" % m.name)
+                extra += " You answered about the asker. Start by saying how you yourself feel, using I."
+            if false_alarm:
+                log("(retrying unsupported or repeated health concern for %s)" % m.name)
+                extra += (" Drop the medical advice. Respond to the present topic in your own voice. "
+                          "If the player proposed a plan, engage with what interests you about it.")
+            if defensive:
+                log("(retrying defensive reading of friendly banter for %s)" % m.name)
+                if tone.intent == "thanks":
+                    extra += " Accept the sincere compliment. Tell them what their words mean to you in your own voice."
+                elif tone.intent == "check":
+                    extra += " Share how you feel honestly in first person. Speak directly to the person checking on you."
+                elif tone.intent == "ease":
+                    extra += (" They checked on you because they care. Reassure them briefly in your own voice. "
+                              "Say how YOU feel now. Leave their motives out of it.")
+                else:
+                    extra += (" They are laughing WITH you. Let them see what amused you. Keep your own way of speaking. "
+                              "Use a first-person observation about yourself. No guesses about their motives.")
+            if drift:
+                log("(retrying third-person self-reference after emote)")
+                extra += " Speak for yourself using I. Respond to the playful gesture."
+            if mismatch:
+                log("(retrying confused shared memory for %s)" % m.name)
+                extra += " Correct the reference. You performed the favor for %s. Refer only to the object in this memory: %s" % (listener, favor[:260])
             npred = None
             if hit:
                 extra += " Reminder: %s is NOT here right now. Do not speak to them or treat them as present." % " and ".join(sorted(set(hit)))
             if parroted:
                 extra += " Do NOT repeat example lines or anything you already said. Answer the player's actual message in fresh words."
             if action_only:
-                extra += " You only described an action. Include a short SPOKEN reply that directly answers what %s said." % self.player
+                extra += (" You only described an action. Now give one short SPOKEN reply to %s. "
+                          "Write only the words spoken aloud, without describing any movements.") % (listener or self.player)
             if empty_after_filter and trunc:
                 extra += " Answer in ONE short complete sentence."
                 npred = int(self.cfg["ollama"]["num_predict"]) * 2
             elif empty_after_filter:
                 extra += " Reply with ONE short plain spoken sentence in character, without *actions*."
-            msgs2 = self.build_messages(m, situation + extra, topics)
+            msgs2 = self.build_messages(m, situation + extra, topics, listener, utterance)
             raw2 = self.llm.chat(msgs2, num_predict=npred)
             trunc2 = self.llm.was_truncated()
             self._tl.absent_hit = []
-            lines2 = self.clean_reply(m, raw2, trunc2)
+            lines2 = self._direct_reply(m, raw2, trunc2, listener, responder_only)
+            lines2 = on_subject(lines2)
+            if pivot and needs_speech and self._action_only(lines2):
+                lines2 = None
+            if tone and tone.intent == "stop":
+                lines2 = [line for line in lines2 if not isinstance(line, narration.Action)]
+            if favor and tk_mod.favor_mismatch(favor, listener, " ".join(
+                    line for line in lines2 or [] if not isinstance(line, narration.Action))):
+                log("(rejected conflicting favor on retry for %s)" % m.name)
+                lines2 = None
+            if mismatch and not lines2:
+                # Both attempts conflicted with an explicit refusal of payment.
+                # Keep the fact grounded even when the model cannot follow it.
+                self._social_turn = None
+                return self.clean_reply(m, "I didn't take any gil for that.")
+            if defensive and (mismatch or parroted == "example"):
+                lines = None
+            if defensive and self._is_parroted_reply(m, lines2) == "example":
+                lines2 = None
+            if ungrounded(lines2) or reversed_answer(lines2):
+                lines2 = None
+            lines2 = self._friendly_parts(tone, lines2, listener)
+            if defensive:
+                lines = self._friendly_parts(tone, lines, listener)
+                if self._action_only(lines2) and needs_speech and lines and not self._action_only(lines):
+                    lines2 = None
+                if not lines and not lines2 and needs_speech:
+                    # Both attempts consisted entirely of blame. Never generate
+                    # an extra gesture or send the rejected draft into memory.
+                    fallback = {"check": "Thanks for asking.", "ease": "I'm glad you asked.", "thanks": "That means a lot.",
+                                "play": "You got me.", "joke": "Fair enough."}
+                    lines2 = self.clean_reply(m, fallback[tone.intent])
             if action_only:
                 if lines2 and not self._action_only(lines2) and self._is_parroted_reply(m, lines2) != "example":
-                    lines = lines2
+                    # A retry for speech complements an existing reaction. If
+                    # the retry stages its own action, choose just that version.
+                    keep = (tone and tone.intent in ("play", "check", "ease", "thanks", "joke")
+                            and not hit and not any(isinstance(l, narration.Action) for l in lines2)
+                            and all(l.kind == "act_other" and len(l.split()) > 2 for l in lines))
+                    lines = lines + lines2 if keep else lines2
             elif parroted == "example":
                 lines = lines2 if (lines2 and self._is_parroted_reply(m, lines2) != "example"
                                    and not (needs_speech and self._action_only(lines2))) else None
             else:
                 lines = lines2 or lines
+        if ungrounded(lines) or reversed_answer(lines):
+            return None
+        if listener == self.player and utterance and not checkin and self.scouting_question(utterance):
+            spoken = " ".join(l for l in (lines or []) if not isinstance(l, narration.Action))
+            fresh = self.nearby_current() is not None
+            factual = awareness.correction(m, utterance, spoken, getattr(self, "sightings", []) if fresh else [], fresh)
+            if factual:
+                lines = [factual]
+        if listener == self.player and utterance:
+            self._social_turn = ((m.name, listener, now(), tone.intent, favor) if lines and tone and
+                                 tone.intent in ("play", "check", "joke", "thanks") else None)
         return lines or None
 
     def native_answered_since(self, t):
         return self.native_active() and self.native_last >= t
 
     def ai_reply(self, m, situation, weight, player_flag, trigger_text="", speak=True, topics=False, needs_speech=False):
-        lines = self.gen_lines(m, situation, topics, needs_speech=needs_speech)
+        listener = self.player if player_flag and trigger_text else None
+        lines = self.gen_lines(m, situation, topics, needs_speech=needs_speech,
+                               listener=listener, utterance=trigger_text)
         if not lines:
             return None
         if not speak:
             return lines
         for i, l in enumerate(lines):
             self.speak(m.name, l, gap=self.beat_gap(lines, i, self.cfg["reply_delay_seconds"] + (0.04 * len(l)) + (1.5 if i else 0.0)))
-            self.mem.add(m.name, l, weight, player_flag, "squad")
+            self.mem.add(m.name, l, weight, player_flag, "reaction" if player_flag and not trigger_text else "squad")
         return lines
 
     # ---- weights
@@ -2653,6 +3249,8 @@ class Bridge:
             if isinstance(ev.get("party"), list):
                 self.party = ev.get("party")
                 self.party_seen = True
+            self._vitals = awareness.PartyVitals()
+            self.reset_nearby()
             self.zone_id = ev.get("id")
             self.zone_name = ev.get("name") or ZONES.get(self.zone_id, "") or ""
             if ev.get("race") is not None:
@@ -2665,6 +3263,7 @@ class Bridge:
             log("hello: player=%s %s zone=%s party=%s" % (self.player, self.player_info, self.zone_name, self.party))
             self.pack_runtime(zone_name=self.zone_name)
             self.forever_live(ev.get("info"))
+            self.flush_goals()
             self.say_sys("Tale keeper connected (%s mode, model %s). /sc help for commands." % (self.mode(), self.cfg["ollama"]["model"]))
             for sc_ in self.find_scenes("start", ""):
                 if self.mode() != "ai" and self.can_play(sc_):
@@ -2690,18 +3289,23 @@ class Bridge:
             changed = new_party != self.party or not self.party_seen
             self.party_seen = True
             self.party = new_party
+            if changed:
+                self._vitals = awareness.PartyVitals()
+                self._gesture_turn = self._social_turn = None
             if changed and self.presence_required():
                 log("party: %s | summoned squad: %s" % (new_party, ", ".join(m.name for m in self.active_members()) or "none"))
             self.forever_live(ev.get("info"))
             self.forever_sync_now("party list")
         elif t == "zone":
+            self._vitals = awareness.PartyVitals()
+            self._gesture_turn = self._social_turn = None
+            self.reset_nearby()
             self.zone_id = ev.get("id")
             self.zone_name = ev.get("name") or ZONES.get(self.zone_id, "") or "zone %s" % self.zone_id
             if isinstance(ev.get("party"), list):
                 self.party = ev.get("party")
                 self.party_seen = True
             self.drop_all_guests("zone change")
-            self.nearby_mobs = None          # v4.2.7: old zone's mobs are gone
             self.recent_defeats.clear()
             log("zone: %s (id %s)" % (self.zone_name, self.zone_id))
             self.pack_runtime(zone_name=self.zone_name)
@@ -2713,14 +3317,21 @@ class Bridge:
             self.recent_defeats.append((now(), mob))
             if self.tallies is not None and self.tallies_enabled():
                 try:
-                    changed = self.tallies.on_defeat(mob, actor)
-                    if changed and self.tallies_announce():
+                    roster = {self.norm_party_name(n) for n in [self.player, *self.party] if n}
+                    if self.norm_party_name(actor) in roster:
+                        kid = ev.get("kill_id")
+                        if kid is None and ev.get("ts") is not None:
+                            kid = "%s|%s|%s" % (ev["ts"], actor.lower(), mob.lower())
+                        self.flush_goals(ev.get("ts"))
+                        changed = self.tallies.on_defeat(mob, actor, kid, report_delay=self.notebook_delay(),
+                                                         event_ts=ev.get("ts"))
                         for tl in changed:
-                            self.say_sys("Tally: " + self.tallies.fmt(tl))
-                    if changed:
-                        log("tally: %s defeated %s -> %s" % (actor, mob, ", ".join(self.tallies.fmt(x) for x in changed)))
-                except Exception as e:
-                    log("!! tally update failed (%s)" % e)
+                            log("tally: %s defeated %s -> %s" % (actor, mob, self.tallies.fmt(tl)))
+                        if not self.notebook_delay():
+                            self.flush_goals()
+                except OSError as exc:
+                    log("!! tally update failed (%s)" % exc)
+                    self.say_sys("Notebook update failed. Check the bridge log.")
             if self.ls:
                 self.ls.note_combat("engaged", hold=2)      # fight just ended: the LS cooldown starts now
                 self.ls.on_defeat(actor, mob, nm=(ev.get("how") == "nm"))
@@ -2810,6 +3421,8 @@ class Bridge:
             if self.engine and self.engine.on_text_sc(ev.get("name", "")):
                 return
             self.on_event("sc", "The party closed a skillchain: %s." % ev.get("name", "?"), ev.get("name", ""), True)
+        elif t == "vitals":
+            self.vitals().update(ev, self.zone_id, self.party or [], now())
         elif t == "nearby_mobs":
             self.on_nearby_mobs(ev)
         elif t == "player_weapon":
@@ -2821,12 +3434,20 @@ class Bridge:
         elif t == "cmd":
             self.on_command((ev.get("line") or "").strip(), ev)
         elif t == "unload":
+            self._vitals = awareness.PartyVitals()
+            self.reset_nearby()
             log("addon unloaded (game closed or /addon unload)")
             self.flush_dirty()
 
     def touch_player(self):
         self.last_player_t = now()
         self.last_idle = now()
+
+    def in_conversation(self):
+        return now() < getattr(self, "_talk_until", 0)
+
+    def hold_idle(self):
+        self._talk_until = now() + float(self.icfg().get("followup_seconds", 45))
 
     def ignored_native(self, ev):
         pats = self.cfg.get("native_squad_ignore") or []
@@ -2858,10 +3479,10 @@ class Bridge:
             who = ascii_chat(ev.get("who", "?")) or "?"
             ev_text = ascii_chat(ev.get("text", ""))
             m = self.find_member(who, False)
-            if m:   # server-side squad line: context only, never a player-involved line
+            if m:   # Diagnostic log only.
                 self.mem.add(m.name, ev_text, self.w("w_ambient"), False, "squad_server")
             elif who and who != "?":
-                # unknown speaker (a guest, an NPC, another player): flavor only, never canon
+                # Keep overheard lines in the session log only.
                 g = self.guests.get(who.lower())
                 self.mem.add(who, ev_text, float(self.gcfg()["w_guest"]) if g else float(self.cfg["memory"]["w_unknown_speaker"]), False, "other")
             return
@@ -2869,15 +3490,28 @@ class Bridge:
         if txt0.startswith("!") or txt0.startswith("/"):
             log("(command ignored) %s" % txt0)
             return
-        self.tally_speech(txt0)
+        if self.notebook_chat(txt0):
+            return
         self.player_says(txt0, ev.get("target"), broadcast=False, channel=ev.get("ch"))
 
     def player_says(self, text, target=None, broadcast=False, channel=None):
+        prior = getattr(self, "_social_turn", None)
+        try:
+            return self._player_says(text, target, broadcast, channel)
+        finally:
+            self._gesture_turn = None
+            if getattr(self, "_social_turn", None) is prior:
+                self._social_turn = None
+
+    def _player_says(self, text, target, broadcast, channel):
         text = ascii_chat(text)
         if not text:
             return
         self.touch_player()
+        if awareness.REASSURE.search(text):
+            self.vitals().reassured_until = now() + 180
         wsp = self.w("w_player_spoke")
+        self.hold_idle()
         self.mem.add(self.player, text, wsp, True, "player")
         log("<- %s: %s" % (self.player, text))
         addressed = self.addressed(text, target)
@@ -2932,7 +3566,13 @@ class Bridge:
         if not (addressed or broadcast or group) and now() < self.scene_end:
             return          # let a scripted scene breathe; but anything aimed at the squad always gets an answer
         if group:
-            self.run_group_chain(text, addressed)
+            self._social_turn = None
+            self._in_group = True
+            try:
+                self.run_group_chain(text, addressed)
+            finally:
+                self._in_group = False
+                self._social_turn = None
             if self.active_guests() and self.mode() != "script":
                 self.guest_chime(text)
             return
@@ -2977,9 +3617,9 @@ class Bridge:
                     self.mem.add(m.name, l, self.w("w_reply_to_player"), True, "squad")
             if lines:
                 last_line, last_m = lines[-1], m
-        if last_line:
+        if last_line and (not addressed or is_broadcast):
             self.chimes(last_m, last_line, self.w("w_reply_to_player"), text)
-        if self.active_guests() and self.mode() != "script":
+        if (not addressed or is_broadcast) and self.active_guests() and self.mode() != "script":
             self.guest_chime(text)
 
 
@@ -3016,6 +3656,7 @@ class Bridge:
         if state == "end":
             if self.cs_active:
                 self.cs_active = False
+                self.flush_goals()
                 log("cutscene: end (%d NPC lines, %d progress notes)" % (len(self.cs_lines), len(self.cs_progress)))
                 self.cs_arm("cutscene end")
 
@@ -3124,7 +3765,13 @@ class Bridge:
             verb, n = best
             tail = rest[n:].strip().rstrip(".!").strip()
             tgt = None
-            tm = re.match(r"^(?:to|at|toward|towards|for|with|on)\s+(?:the\s+)?(.+)$", tail, re.I)
+            if verb in ("laugh", "tease", "poke"):
+                named = self.mate_named_in(tail)
+                if named:
+                    return verb, named.name, True
+                if not tail or re.match(r"^(?:softly|loudly|quietly|warmly|heartily|again)\b", tail, re.I):
+                    return verb, None, True
+            tm = re.match(r"^(?:to|at|toward|towards|for|with|on|beside|next to)\s+(?:the\s+)?(.+)$", tail, re.I)
             if tm:
                 tgt = tm.group(1).strip()
             elif tail:
@@ -3138,16 +3785,36 @@ class Bridge:
             return verb, tgt, False
         # custom /em text: a mate named in it is the target
         named = self.mate_named_in(rest)
-        return "custom", (named.name if named else None), True
+        # Retain the player's entire custom text, including actions after an approach.
+        gesture = re.search(r"\b(pokes|teases|laughs|bursts out laughing|giggles|chuckles)\b", low)
+        verb = "custom"
+        if gesture:
+            verb = {"pokes": "poke", "teases": "tease"}.get(gesture[1], "laugh")
+            named = self.mate_named_in(rest[gesture.end():]) or named
+        return verb, (named.name if named else None), True
 
     def mate_named_in(self, text):
+        matches = []
         for m in self.members:
             if self.is_template(m):
                 continue
             for a in [m.name] + list(m.aliases):
-                if a and len(str(a)) >= 3 and re.search(r"\b" + re.escape(str(a)) + r"\b", text, re.I):
-                    return m
-        return None
+                if a and len(str(a)) >= 3:
+                    hit = re.search(r"\b" + re.escape(str(a)) + r"\b", text, re.I)
+                    if hit:
+                        matches.append((hit.start(), -len(a), m))
+        return min(matches, key=lambda hit: hit[:2])[2] if matches else None
+
+    @staticmethod
+    def emote_response(lines):
+        """The player's action already happened. Only the responder gets a new action."""
+        result = []
+        for line in lines or []:
+            if isinstance(line, narration.Action) and line.kind == "act_you":
+                log("(emote: suppressed model action for player)")
+            else:
+                result.append(line)
+        return result
 
     def on_emote(self, ev):
         ec = self.ecfg()
@@ -3214,71 +3881,66 @@ class Bridge:
             style = "both"
         cd = float(ec.get("cooldown_seconds", 3))
 
-        if guest_target is not None:
-            g = guest_target
-            prev_t = self.emote_last.get(g.name, 0)
-            prev_txt = self.emote_last_text.get(g.name, "")
-            eff_cd = min(cd, 1.5) if (text.lower() != prev_txt and prev_txt) else cd
-            if now() - prev_t < eff_cd and not ev.get("test"):
-                log("(emote cooldown: %s) %s" % (g.name, text))
-                return
-            self.emote_last[g.name] = now()
-            self.emote_last_text[g.name] = text.lower()
-            self.touch_player()
-            self.mem.add(self.player, text, self.w("w_player_spoke"), True, "player_emote")
-            log("emote (guest): %s -> %s (%s, %s)" % (text, g.name, verb, why))
-            spoke = False
-            if style in ("text", "both") and not fighting and self.ai_allowed():
-                if custom:
-                    situation = '[%s] (%s does this custom emote at you.) React naturally in one short line in character.' % (text, self.player)
-                else:
-                    situation = '[%s %s at you] %s. Reply with one short line in character.' % (self.player, info["does"], info["tone"])
-                lines = self.guest_say(g, situation, player_involved=True)
-                spoke = bool(lines)
-            want_emote = style == "emote" or (style == "both" and not fighting and self.rng.random() * 100 < float(ec.get("emote_line_chance", 60)))
-            if want_emote:
-                el = "%s %s" % (g.name, info["back"])
-                self.schedule(0.6 if spoke else self.cfg["reply_delay_seconds"], lambda el=el, nm=g.name: self.raw_emit("emote", nm, el))
-                self.mem.add(g.name, el, self.w("w_ambient"), True, "guest_emote")
-            return
-
-        if self.is_template(target) or not self.is_present(target):
+        guest = guest_target is not None
+        target = guest_target if guest else target
+        if guest:
+            self._social_turn = None
+        if not guest and (self.is_template(target) or not self.is_present(target)):
             return
         prev_t = self.emote_last.get(target.name, 0)
         prev_txt = self.emote_last_text.get(target.name, "")
-        directed_hit = why in ("named in text", "current target", "only summoned mate")
+        directed_hit = guest or why in ("named in text", "current target", "only summoned mate")
         eff_cd = min(cd, 1.5) if (directed_hit and prev_txt and text.lower() != prev_txt) else cd
         if now() - prev_t < eff_cd and not ev.get("test"):
             log("(emote cooldown: %s) %s" % (target.name, text))
             return
         self.emote_last[target.name] = now()
         self.emote_last_text[target.name] = text.lower()
+        self._gesture_turn = (target.name, verb, now()) if not guest else None
+        self.hold_idle()
         self.touch_player()
         self.mem.add(self.player, text, self.w("w_player_spoke"), True, "player_emote")
         log("emote: %s -> %s (%s, %s)" % (text, target.name, verb, why))
-        self.conv_partner, self.conv_partner_t = target, now()
-        canned = self.emote_canned(target, verb)
-        lines = None
-        if style in ("text", "both") and not fighting and self.ai_allowed():
-            directed = "at you" if (tgt_text or why in ("current target", "only summoned mate")) else "toward the party"
+        if not guest:
+            self.conv_partner, self.conv_partner_t = target, now()
+
+        # One response path. Generated actions already have their own pacing.
+        if style != "emote" and not fighting and self.ai_allowed():
+            directed = "at you" if directed_hit or tgt_text else "toward the party"
             if custom:
-                situation = '[%s] (%s does this custom emote %s.) React naturally to what they did, in one short line in character.' % (
-                    text, self.player, directed)
+                situation = "[%s] (%s gestures %s.) %s React naturally to what they did in one short line." % (
+                    text, self.player, directed, info["tone"])
             else:
-                situation = '[%s %s %s] %s. Reply with one short line in character.' % (self.player, info["does"], directed, info["tone"])
-            lines = self.ai_reply(target, situation, self.w("w_reply_to_player"), True, text, speak=False)
-        spoke = False
-        if style in ("text", "both"):
-            use = lines or [canned]
-            for i, l in enumerate(use[:1] if fighting else use):
-                self.speak(target.name, l, gap=self.beat_gap(use, i, self.cfg["reply_delay_seconds"] + (1.5 if i else 0.0)))
-                self.mem.add(target.name, l, self.w("w_reply_to_player"), True, "squad")
-            spoke = True
-        want_emote = style == "emote" or (style == "both" and not fighting and self.rng.random() * 100 < float(ec.get("emote_line_chance", 60)))
+                situation = "[%s %s %s] %s Reply with one short line in character." % (self.player, info["does"], directed, info["tone"])
+            situation += (" %s has already acted. Show only %s's own response. Keep the feeling of the last exchange."
+                          % (self.player, target.name))
+            if guest:
+                lines = self.guest_say(target, situation, player_involved=True, emote=True)
+            else:
+                lines = self.ai_reply(target, situation, self.w("w_reply_to_player"), True, text, speak=False)
+                lines = self.emote_response(lines)
+                for i, line in enumerate(lines or []):
+                    gap = self.beat_gap(lines, i, self.cfg["reply_delay_seconds"] + (1.5 if i else 0.0))
+                    self.speak(target.name, line, gap=gap)
+                    self.mem.add(target.name, line, self.w("w_reply_to_player"), True, "squad")
+            if lines:
+                log("(emote: generated response, skipped canned reaction)")
+                return
+
+        # Honor emote-only mode. In both mode the chance selects one fallback,
+        # never an extra timer racing the generated line into the chat window.
+        want_emote = style == "emote" or (style == "both" and not fighting and
+                      self.rng.random() * 100 < float(ec.get("emote_line_chance", 60)))
         if want_emote:
-            el = "%s %s" % (target.name, info["back"])
-            self.schedule(0.6 if spoke else self.cfg["reply_delay_seconds"], lambda el=el, nm=target.name: self.raw_emit("emote", nm, el))
-            self.mem.add(target.name, el, self.w("w_ambient"), True, "squad_emote")
+            line = "%s %s" % (target.name, info["back"])
+            self.schedule(self.cfg["reply_delay_seconds"], lambda: self.raw_emit("emote", target.name, line))
+            self.mem.add(target.name, line, self.w("w_ambient"), False, "guest_emote" if guest else "squad_emote")
+            log("(emote: gesture fallback for %s)" % verb)
+        elif not guest or (not fighting and self.ai_allowed()):
+            line = self.emote_canned(target, verb)
+            self.speak(target.name, line, gap=self.cfg["reply_delay_seconds"], is_member=not guest)
+            self.mem.add(target.name, line, self.w("w_ambient"), False, "guest_emote" if guest else "squad_emote")
+            log("(emote: spoken fallback for %s)" % verb)
 
     def emote_canned(self, m, verb):
         info = EMOTES.get(verb, EMOTES["custom"])
@@ -3290,6 +3952,27 @@ class Bridge:
         return line.replace("{player}", self.player)
 
     # ---- v3.3 implicit addressing
+    @staticmethod
+    def _gesture_mood(text):
+        hit = re.search(r"\b(playful|teasing|tease|grumpy|flustered|blushing|ticklish|giggling|laughing)\b", text, re.I)
+        if hit:
+            mood = hit[1].lower()
+            return {"teasing": "playful", "tease": "playful", "giggling": "amused",
+                    "laughing": "amused", "blushing": "flustered"}.get(mood, mood)
+
+    def gesture_followup(self, mate, text):
+        """Only extend a recent playful interaction for a matching follow-up."""
+        turn = getattr(self, "_gesture_turn", None)
+        if not turn or not mate or turn[0] != mate.name or turn[1] not in ("poke", "tease", "laugh"):
+            return False
+        if now() - turn[2] > 90 or float(self.icfg().get("followup_seconds", 45)) <= 0:
+            return False
+        if not self._gesture_mood(text) or re.search(
+                r"\b(?:he|she|they|him|her|them|everyone|everybody|i'm|i am|i feel|we're|we are)\b", text, re.I):
+            return False
+        named = self.mate_named_in(text)
+        return named is None or named is mate
+
     def implicit_address(self, text, channel):
         ic = self.icfg()
         if not ic.get("enabled", True):
@@ -3304,6 +3987,8 @@ class Bridge:
             return None
         # follow-up to the mate you just talked to
         cp = self.conv_partner
+        if cp is not None and cp in mates and self.gesture_followup(cp, t):
+            return ([cp], "gesture follow-up")
         if cp is not None and cp in mates and now() - self.conv_partner_t <= float(ic.get("followup_seconds", 45)):
             return ([cp], "follow-up")
         if len(mates) == 1:
@@ -3427,7 +4112,8 @@ class Bridge:
                 sit = ('%s said to the whole party: "%s" So far: %s It is your turn: give your own answer, and where it feels natural react to, '
                        'add to, or gently tease what was just said. Do not repeat it.' % (
                            self.player, text, " ".join('%s said: "%s"' % (n, l) for n, l in prior)))
-            lines = self.gen_lines(m, sit, needs_speech=True)
+            listener, message = prior[-1] if is_extra and prior else (self.player, text)
+            lines = self.gen_lines(m, sit, needs_speech=True, listener=listener, utterance=message)
             if i == 0 and lines and self.native_answered_since(t_said):
                 log("(Forever's AI chat already answered; not repeating)")
                 lines = None
@@ -3436,7 +4122,7 @@ class Bridge:
             for j, l in enumerate(lines):
                 gap = (self.cfg["reply_delay_seconds"] + 0.04 * len(l)) if (i == 0 and j == 0) else (self.rng.uniform(lo, hi) if j == 0 else 1.5)
                 self.speak(m.name, l, gap=self.beat_gap(lines, j, gap))
-                self.mem.add(m.name, l, self.w("w_reply_to_player"), True, "squad")
+                self.mem.add(m.name, l, self.w("w_reply_to_player"), True, "group")
             last_speaker = m.name
             distinct_speakers.add(m.name.lower())
             spoken = " ".join(l for l in lines if not isinstance(l, narration.Action))
@@ -3508,9 +4194,12 @@ class Bridge:
                         played = True
             if played:
                 return
+        if kind == "defeat" and self.tallies_enabled() and getattr(self, "tallies", None) and any(
+                t.get("kind") == "kill" and tallies_mod.matches_defeat(t["label"], key_text) for t in self.tallies.tallies):
+            return  # no second, model-invented tally on combat events
         if not self.ai_allowed():
             return
-        if self.ambient_deferred():
+        if self.ambient_deferred() or self.in_conversation():
             return
         if now() - self.last_ambient < self.cfg["ambient_cooldown_seconds"]:
             return
@@ -3535,8 +4224,8 @@ class Bridge:
             return
         if self.cs_active:
             return          # v4.2.4: no idle chatter during a cutscene
-        if self.ambient_deferred():
-            return          # Forever's own AI chat is talking; Squad Chatter keeps replies and callouts only
+        if self.ambient_deferred() or self.in_conversation():
+            return          # Give the player time to follow up.
         if now() - self.last_idle < secs or now() - self.last_player_t > 900:
             return
         self.last_idle = now()
@@ -3597,13 +4286,14 @@ class Bridge:
         try:
             if verb in ("on", "off"):
                 self.enabled = verb == "on"
+                self.reset_nearby()
                 S("Tale keeper is now %s." % ("listening" if self.enabled else "paused"))
             elif verb == "say":
                 if not rest:
                     S("Usage: /sc say <text>")
                 else:
-                    self.tally_speech(rest)
-                    self.player_says(rest, broadcast=True)
+                    if not self.notebook_chat(rest):
+                        self.player_says(rest, broadcast=True)
             elif verb == "narration":
                 self.cmd_narration(rest)
             elif verb == "emotes":
@@ -3618,7 +4308,13 @@ class Bridge:
                     S(l)
             elif verb in ("nearby", "mobs"):
                 nl = self.nearby_line()
-                S(nl or "Nearby mobs: unknown (no recent scan from the addon).")
+                S(nl or "Nearby mobs: unknown (no reliable recent scan).")
+                if nl:
+                    for item in getattr(self, "sightings", [])[:10]:
+                        if item.landmark or item.check >= 0 or item.attacked or item.estimate:
+                            S(item.description(measured=True))
+                if getattr(self, "nearby_scan", "") and now() - self.nearby_mobs_t <= self.nearby_ttl():
+                    S("Scan: " + self.nearby_scan)
             elif verb == "pronouns":
                 want = (rest or "").strip().lower()
                 if want in ("auto", "race", ""):
@@ -3711,6 +4407,7 @@ class Bridge:
                     self.ls.command(rest, ev)
             elif verb == "reload":
                 self.cfg = self.load_config()
+                self.reset_nearby()
                 if self.packs:
                     self.packs.set_config(self.cfg.get("packs"))
                     self.packs.refresh()
@@ -3999,6 +4696,8 @@ class Bridge:
             try:
                 if ev is not None:
                     self.handle(ev)
+                if self.enabled and self.events.empty():
+                    self.flush_goals()
                 self.idle_tick()
                 self.forever_tick()
                 self.guest_timeout_tick()

@@ -1,5 +1,5 @@
 
-"""Unit tests for Squad Chatter v4.2.7: nearby mob awareness, squad notebook tallies, smarter skillchain suggestions."""
+"""Unit tests for Squad Chatter v4.2.8: nearby mob awareness, squad notebook tallies, smarter skillchain suggestions."""
 import collections
 import json
 import os
@@ -117,15 +117,15 @@ class TestNearbyMobs(BridgeCase):
         self.b.on_nearby_mobs({"mobs": ["Copper Quadav|2|14", "Ding Bat|1|20", "Garnet Quadav|1|9"]})
         self.assertEqual([m["name"] for m in self.b.nearby_mobs], ["Garnet Quadav", "Copper Quadav", "Ding Bat"])
         self.b.nearby_mobs_radius = 35
-        self.assertEqual(self.b.nearby_line(), "Nearby mobs (within 35y): 1x Garnet Quadav, 2x Copper Quadav, 1x Ding Bat.")
+        self.assertEqual(self.b.nearby_line(), "Nearby mobs (within 35y): 1x Garnet Quadav (nearest 9y), 2x Copper Quadav (nearest 14y), 1x Ding Bat (nearest 20y).")
 
     def test_dict_payload_and_cap(self):
         self.b.on_nearby_mobs({"mobs": [{"name": "Mob%d" % i, "count": 1, "min_dist": i} for i in range(14)]})
         self.assertEqual(len(self.b.nearby_mobs), 10)
 
-    def test_empty_is_clear(self):
+    def test_empty_legacy_scan_is_unknown(self):
         self.b.on_nearby_mobs({"mobs": [], "radius": 35})
-        self.assertEqual(self.b.nearby_line(), "Nearby mobs: none visible (safe/clear area).")
+        self.assertEqual(self.b.nearby_line(), "")
 
     def test_unknown_before_any_scan(self):
         self.assertEqual(self.b.nearby_line(), "")
@@ -148,7 +148,10 @@ class TestNearbyMobs(BridgeCase):
         self.b.on_nearby_mobs({"mobs": ["Copper Quadav|3|12"], "radius": 35})
         msgs = self.b.build_messages(self.rino, "Cassidy says: hi")
         user = msgs[1]["content"]
-        self.assertIn("Nearby mobs (within 35y): 3x Copper Quadav.", user)
+        self.assertNotIn("3x Copper Quadav", user)
+        report = self.b.build_messages(self.rino, "Cassidy says: anything nearby?", utterance="anything nearby?")[1]["content"]
+        self.assertIn("3x Copper Quadav (nearby)", report)
+        self.assertNotIn("12y", report)
         self.assertIn("Never invent monsters or name a monster that is not there", user)
         self.assertIn("Lure of the Wildcat", user)
 
@@ -158,7 +161,7 @@ class TestNearbyMobs(BridgeCase):
 
     def test_radius_clamped(self):
         self.b.cfg["nearby_mobs_radius"] = 80
-        self.assertEqual(self.b.nearby_radius(), 50)
+        self.assertEqual(self.b.nearby_radius(), 40)
         self.b.cfg["nearby_mobs_radius"] = 3
         self.assertEqual(self.b.nearby_radius(), 10)
 
@@ -168,7 +171,7 @@ class TestNearbyMobs(BridgeCase):
         self.assertIn("nearby_mobs", lua)
         self.assertIn("player_weapon", lua)
         self.assertIn("\\127%d?%s*$", lua)
-        self.assertIn("addon.version = '4.2.7'", lua)
+        self.assertIn("addon.version = '4.2.8'", lua)
 
 
 class TestTallies(BridgeCase):
@@ -357,7 +360,7 @@ class TestSkillchains(BridgeCase):
         self.assertTrue(saved["skillchains"]["include_player"])
 
     def test_version(self):
-        self.assertEqual(bridge.VERSION, "4.2.7")
+        self.assertEqual(bridge.VERSION, "4.2.8")
 
 
 if __name__ == "__main__":

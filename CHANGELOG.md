@@ -1,5 +1,11 @@
 # SquadChatter changelog
 
+## v4.2.8
+
+- Squadmates pay closer attention to current party health and nearby enemies. Old warnings clear when conditions change.
+- Notebook tallies handle more phrasing and common typos.
+- Improved conversation continuity, separation of actions from dialogue, and syncing profile changes from Forever.
+
 ## v4.2.7 (2026-12-20)
 - **Nearby mob awareness:** the add-on scans living monsters around you (read-only Ashita entity scan, default 35 yalms, nearby_mobs_radius 10-50) and sends the list to the bridge when it changes or every 5 seconds. Prompts get a line such as "Nearby mobs (within 35y): 2x Copper Quadav, 1x Ding Bat" or "Nearby mobs: none visible (safe/clear area)", plus "Just defeated: ...". The list is forgotten on a zone change or after 20 seconds without an update. A new rule tells mates to only mention monsters that are nearby, being fought, or just defeated, and that quest titles such as "Lure of the Wildcat" are not creatures. /sc nearby shows the current list.
 - **Squad notebook tallies:** ask a mate in chat, e.g. "Rino, track how many Quadav we kill in your notebook", "keep count of bats we kill", "keep track of how many crystals we find". Kill tallies count up automatically from defeat lines; other tallies change when you talk about them ("add 1 to the crystal count", "mark down 2 more", "that's 4 now", "reset the Quadav count", "stop tracking Quadav"). Tallies are saved in story/tallies.json and shown in the prompt with exact counts, with the speaking mate's own notebook highlighted. Commands: /sc track <label> [mate] [kill|manual], /sc tally <label> [+N|-N|=N], /sc untrack <label>, /sc tallies.

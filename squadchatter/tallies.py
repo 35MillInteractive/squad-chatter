@@ -1,9 +1,10 @@
-"""Squad Chatter v4.2.7: squad notebook tallies (kill counts and manual tallies).
+"""Squad Chatter v4.2.8: squad notebook tallies (kill counts and manual tallies).
 
 Persisted to story/tallies.json (runtime data, gitignored, empty by default).
 Natural-language requests from the player start, update, reset or stop tallies;
 "kill" tallies count up automatically from defeat lines in the chat log.
 """
+import copy
 import json
 import os
 import re
@@ -112,6 +113,89 @@ def strip_mates(label, mates):
     return label
 
 
+def kill_label(label):
+    # An extra s after a consonant in a plural ("Batss"). Preserve boss,
+    # moss, princess, etc. Never use edit distance to award combat credit.
+    return re.sub(r"(?i)(?<=[bcdfgklmnprtvwxz]s)s+$", "", label)
+
+
+def normalize_request(text):
+    return re.sub(r"\bhow\s+mann+y\b", "how many", str(text), flags=re.I)
+
+
+def matches_defeat(label, mob):
+    # Never use the symmetric approximate lookup for combat credit.
+    wanted, actual = _stems(label), _stems(mob)
+    return bool(wanted) and (wanted == actual or (len(wanted) == 1 and wanted[0] in actual))
+
+
+def generated_count(text, entries):
+    """Block unsolicited numerical notebook claims in ordinary generated dialogue."""
+    low = text.lower()
+    if not re.search(r"\b(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)\b", low):
+        return False
+    if re.search(r"\b(?:tally|kills|killed|left to go|count (?:is|of)|add .*to .*notebook)\b", low):
+        return True
+    return any(re.search(r"\b\d+\s+" + re.escape(t["label"].lower()) + r"s?\b", low)
+               for t in entries if t["kind"] == "kill")
+
+
+def keepers_of(t):
+    by = t.get("tracked_by", "Squad")
+    return t.get("keepers", [] if by == "Squad" else [by])
+
+
+def report(t):
+    goal = t.get("goal")
+    if not goal:
+        return "%d %s%s so far." % (t["count"], t["label"], " kills" if t["kind"] == "kill" else "")
+    target = goal["target"]
+    done = target if goal["state"] != "active" else min(target, max(0, t["count"] - goal["start"]))
+    if done == 0:
+        return "%s: 0/%d." % (t["label"], target)
+    return "%s: %d/%d. %s" % (t["label"], done, target,
+                                "%d left." % (target - done) if done < target else "All done!")
+
+
+def addressed_keepers(text, mates):
+    hits = []
+    for name, aliases in _mate_names(mates):
+        for alias in aliases:
+            match = re.search(r"(?<!\w)" + re.escape(alias) + r"(?!\w|'s\b)", text, re.I)
+            if match:
+                hits.append((match.start(), name))
+    return list(dict.fromkeys(name for _, name in sorted(hits)))
+
+
+TRACK = re.compile(r"\b(?:keep(?:ing)? (?:a )?(?:track|count|tally)|track|tally|count|let (?:me|us) know when|tell (?:me|us) when|notify (?:me|us) when)\b", re.I)
+GROUP = re.compile(r"\b(?:everyone|everybody|all of you|you guys|as a group|as a team|together|whole squad)\b", re.I)
+QUESTION = re.compile(r"\b(?:how many|how much (?:more|left)|check (?:your|the|our|ur) (?:note\s?book|tally|count)|what(?:'s| is) (?:our|the|my) (?:count|tally)|are we (?:done|there) yet)\b", re.I)
+GOAL = re.compile(
+    r"\b(?:get|kill|defeat|hunt|slay|take down|need|want|hunting|killing|reach|hit|track|count|tally|track of|count of)\s+"
+    r"(?P<number>" + NUM + r")\s+(?P<more>more\s+)?(?P<label>[a-z][\w'-]*(?:\s+[a-z][\w'-]*){0,4}?)"
+    r"(?=\s+(?:before|after|then|until|and|in|when|for|now|please|so|we|can|kill[s]?|total|today|this|to|let|together)\b|[.,!?;:)]|$)", re.I)
+
+
+def goal_request(text, mates):
+    body = strip_mates(text, mates).strip()
+    match = GOAL.search(body)
+    if not match:
+        # "Track Copper Quadav and tell me when we hit 3."
+        match = re.search(r"\b(?:track|count|tally)(?: of)?\s+(?P<label>[\w' -]+?)\s*(?:,|and|until)\s*"
+                          r"(?:(?:tell|notify|let) (?:me|us) (?:know )?when )?(?:we )?(?:hit|reach|kill|get)\s+"
+                          r"(?P<number>" + NUM + r")\b(?:\s+(?P<more>more))?", body, re.I)
+    if not match:
+        return None
+    label = _clean_label(match["label"])
+    amount = _num(match["number"])
+    if not amount or not label or len(label) > 40 or match["number"].lower() in ("a", "an"):
+        return None
+    if re.search(r"\b(?:crystals?|items?|gil|ores?|drops?|seals?)\b", label, re.I):
+        return None
+    return dict(label=label, kind="kill", goal=amount,
+                total=not match["more"] and bool(re.search(r"\b(?:total|until|reach|hit)\b", body, re.I)))
+
+
 class TallyBook:
     def __init__(self, path, clock=None):
         self.path = path
@@ -119,7 +203,12 @@ class TallyBook:
         self.tallies = []
         self.last_touched = None
         self._recent_kills = []
+        self.seen = []
         self.load()
+        self._remember()
+
+    def _remember(self):
+        self._saved = copy.deepcopy((self.tallies, self.last_touched, self.seen))
 
     # ---- persistence
     def load(self):
@@ -130,7 +219,8 @@ class TallyBook:
             self.tallies = [x for x in (t or []) if isinstance(x, dict) and x.get("label")]
             if isinstance(d, dict):
                 self.last_touched = d.get("last_touched")
-        except (OSError, ValueError, TypeError):
+            self.seen = d.get("seen", []) if isinstance(d, dict) else []
+        except FileNotFoundError:
             self.tallies = []
 
     def save(self):
@@ -140,10 +230,13 @@ class TallyBook:
                 os.makedirs(d, exist_ok=True)
             tmp = self.path + ".tmp"
             with open(tmp, "w", encoding="utf-8", newline="\n") as f:
-                json.dump({"tallies": self.tallies, "last_touched": self.last_touched}, f, indent=2)
+                json.dump({"tallies": self.tallies, "last_touched": self.last_touched, "seen": self.seen}, f, indent=2)
             os.replace(tmp, self.path)
+            self._remember()
         except OSError:
-            pass
+            self.tallies, self.last_touched, self.seen = copy.deepcopy(self._saved)
+            self._recent_kills.clear()
+            raise
 
     # ---- lookup
     @staticmethod
@@ -161,7 +254,7 @@ class TallyBook:
         for t in cands:
             if _stems(t["label"]) == _stems(n):
                 return t
-        return cands[0] if len(cands) == 1 else None
+        return None  # Partial labels are for read-only questions, never edits.
 
     def last(self):
         for t in self.tallies:
@@ -169,13 +262,54 @@ class TallyBook:
                 return t
         return self.tallies[-1] if self.tallies else None
 
-    def add(self, label, kind="manual", tracked_by="Squad", count=0):
+    def exact(self, label):
+        return next((t for t in self.tallies if _stems(t["label"]) == _stems(label)), None)
+
+    def query(self, text, mates):
+        """Return (entry, clarification) or None for ordinary conversation."""
+        text = normalize_request(text)
+        if not QUESTION.search(text):
+            return None
+        low = _norm(strip_mates(text, mates))
+        words = set(_stems(low)) | {_stem(kill_label(w)) for w in low.split()}
+        is_count = bool(words & {"left", "remain", "remaining", "kill", "killed", "defeated",
+                                 "count", "tally", "notebook", "far", "yet"})
+        labels = [t for t in self.tallies if set(_stems(t["label"])) <= words]
+        if labels:
+            longest = max(len(_stems(t["label"])) for t in labels)
+            options = [t for t in labels if len(_stems(t["label"])) == longest]
+        else:
+            options = [t for t in self.tallies if words.intersection(_stems(t["label"]))]
+            if not options:
+                if not is_count:
+                    return None
+                rest = re.sub(r"\b(?:so|how|many|much|are|there|has|did|do|still|have|i|we|we've|left|more|remaining|"
+                              r"kill|kills|killed|defeated|far|yet|done|us|for|to|them|those|of|what's|what|is|our|my|"
+                              r"your|ur|the|notebook|check|tally|count|please)\b", "", low).strip()
+                if rest:
+                    return None
+                options = self.tallies
+                if "left" in words or "yet" in words:
+                    goals = [t for t in options if t.get("goal")]
+                    options = [t for t in goals if t["goal"]["state"] == "active"] or goals or options
+        if not options:
+            return None, "I don't have a count for that yet. What should I track?"
+        if len(options) > 1:
+            return None, "Which count do you mean? " + " or ".join(t["label"] for t in options[:3]) + "?"
+        t = options[0]
+        if "left" in words and not t.get("goal"):
+            return t, report(t) + " What total are we aiming for?"
+        return t, None
+
+    def add(self, label, kind="manual", tracked_by="Squad", count=0, *, keepers=None, goal=None, total=False):
         label = _clean_label(label)
+        if kind == 'kill' and label:
+            label = kill_label(label)
         if not label:
             return None, False
         if label.islower():
             label = label[:1].upper() + label[1:]
-        t = self.find(label)
+        t = self.exact(label)
         created = False
         if t is None:
             t = {"label": label, "kind": kind, "tracked_by": tracked_by or "Squad", "count": int(count or 0),
@@ -189,6 +323,18 @@ class TallyBook:
                 t["count"] = int(count)
             if kind == "kill":
                 t["kind"] = "kill"
+        if keepers is not None:
+            t["keepers"] = keepers
+            t["tracked_by"] = " & ".join(keepers) or "Squad"
+        elif tracked_by and tracked_by != "Squad":
+            t["keepers"] = [tracked_by]
+        if goal is None and kind == "kill" and t.get("goal", {}).get("state") == "done" and keepers is not None:
+            t.pop("goal")
+        if goal is not None:
+            t.pop("batch", None)
+            start = 0 if total else t["count"]
+            t["goal"] = {"start": start, "target": goal,
+                         "state": "done" if t["count"] >= start + goal else "active"}
         self.last_touched = self.key(t)
         self.save()
         return t, created
@@ -204,17 +350,23 @@ class TallyBook:
         return t
 
     def set_count(self, t, n):
+        t.pop("batch", None)
         t["count"] = max(0, int(n))
+        goal = t.get("goal")
+        if goal and goal["state"] == "active" and t["count"] >= goal["start"] + goal["target"]:
+            goal["state"] = "done"
         t["updated"] = int(self.clock())
         self.last_touched = self.key(t)
         self.save()
 
     # ---- combat
-    def on_defeat(self, mob, actor=None, kill_id=None):
+    def on_defeat(self, mob, actor=None, kill_id=None, *, report_delay=None, event_ts=None):
         """Count a defeated mob toward matching kill tallies (never twice for the same kill)."""
         if not mob:
             return []
         now = self.clock()
+        if kill_id is not None and str(kill_id) in self.seen:
+            return []
         kid = str(kill_id) if kill_id is not None else "%s|%s" % (_norm(actor), _norm(mob))
         self._recent_kills = [(k, ts) for k, ts in self._recent_kills if now - ts < 3.0]
         if any(k == kid for k, _ in self._recent_kills):
@@ -222,21 +374,30 @@ class TallyBook:
         self._recent_kills.append((kid, now))
         changed = []
         for t in self.tallies:
-            if t.get("kind") == "kill" and label_matches(t["label"], mob):
+            if t.get("kind") == "kill" and matches_defeat(t["label"], mob):
                 t["count"] = int(t.get("count", 0)) + 1
                 t["updated"] = int(now)
                 t["last_mob"] = str(mob)
+                goal = t.get("goal")
+                if report_delay is not None and (not goal or goal["state"] != "done"):
+                    batch = t.setdefault("batch", {"n": 0, "due": now + report_delay, "first": event_ts})
+                    batch["n"] += 1
+                if goal and goal["state"] == "active" and t["count"] >= goal["start"] + goal["target"]:
+                    goal["state"] = "pending"
                 changed.append(t)
         if changed:
+            if kill_id is not None:
+                self.seen = (self.seen + [str(kill_id)])[-128:]
             self.save()
         return changed
 
     # ---- natural language
     CREATE_RE = re.compile(
-        r"\b(?:keep(?:ing)? (?:a |an )?(?:track|count|tally|score|eye)|track(?:ing)?|count(?:ing)? how many|tally(?:ing)?|"
+        r"\b(?:keep(?:ing)? (?:a |an )?(?:track|count|tally|score|eye)|track(?:ing)?|count(?:ing)? how many|count(?= [^.!?]*\bkill(?:s|ed)?\b)|tally(?:ing)?|"
         r"(?:note|jot|write)(?: down)? how many|start (?:a |the )?(?:tally|count)|make (?:a )?(?:tally|count)|log how many)\b", re.I)
 
     def parse_create(self, text, mates):
+        text = normalize_request(text)
         if not self.CREATE_RE.search(text):
             return None
         low = text.lower().replace("\u2019", "'")
@@ -270,7 +431,7 @@ class TallyBook:
                 start = _num(lm.group(1)) or 0
         label = re.sub(r"\b(?:start(?:ing)? (?:at|from|with)|already)\s+" + NUM + r"\b", " ", label, flags=re.I)
         label = _clean_label(label)
-        if not label or len(label) > 40 or len(label.split()) > 4:
+        if not label or label.lower() in ("together", "left", "for us", "as a group") or len(label) > 40 or len(label.split()) > 4:
             return None
         kind = "kill" if KILL_WORDS.search(text) else "manual"
         by = mate_in(text, mates) or "Squad"
@@ -344,6 +505,7 @@ class TallyBook:
     def handle_speech(self, text, mates):
         """Apply a player line. Returns a short system note, or None if nothing tally-related."""
         text = str(text or "")
+        text = normalize_request(text)
         req = self.parse_create(text, mates)
         if req:
             t, created = self.add(req["label"], req["kind"], req["tracked_by"], req["count"])
@@ -357,10 +519,16 @@ class TallyBook:
         if not up:
             return None
         action, t, n = up
+        if action in ("reset", "stop") and len(self.tallies) > 1 and self.key(t) not in _norm(text):
+            return "Which tally? Please name it."
+        if t.get("kind") == "kill" and action not in ("reset", "stop"):
+            if not re.search(r"\b(add|subtract|remove|set|change|correct)\b", text, re.I) or self.key(t) not in _norm(text):
+                return None
         if action == "stop":
             self.remove(t["label"])
             return "Stopped tracking %s." % t["label"]
         if action == "reset":
+            t.pop("goal", None)
             self.set_count(t, 0)
             return "%s count reset to 0." % t["label"]
         if action == "add":
@@ -427,6 +595,8 @@ class TallyBook:
 
     @staticmethod
     def fmt(t):
+        if t.get("goal"):
+            return "%s (kept by %s)" % (report(t), t["tracked_by"])
         return "%s%s: %d (kept by %s)" % (t["label"], " kills" if t.get("kind") == "kill" else "", int(t.get("count", 0)),
                                           t.get("tracked_by") or "Squad")
 
@@ -439,11 +609,13 @@ class TallyBook:
     def prompt_block(self, speaker=None):
         if not self.tallies:
             return ""
-        mine = [t for t in self.tallies if speaker and str(t.get("tracked_by", "")).lower() == str(speaker).lower()]
+        mine = [t for t in self.tallies if speaker and speaker in keepers_of(t)]
         others = [t for t in self.tallies if t not in mine]
 
         def one(t, show_by):
             s = "%s%s: %d" % (t["label"], " kills" if t.get("kind") == "kill" else "", int(t.get("count", 0)))
+            if t.get("goal"):
+                s = report(t)
             if show_by and (t.get("tracked_by") or "Squad") != "Squad":
                 s += " (kept by %s)" % t["tracked_by"]
             return s
@@ -452,5 +624,5 @@ class TallyBook:
             lines.append("Your notebook tallies (exact counts - report these accurately when asked): " + ", ".join(one(t, False) for t in mine))
         if others:
             lines.append("Squad notebook tallies (exact counts - report these accurately when asked): " + ", ".join(one(t, True) for t in others))
-        lines.append("If the player asks how many, or asks you to check the notebook or tally, answer with the exact number above. Never guess a different number.")
+        lines.append("The notebook handles progress and completion automatically. Never announce a tally, invent a number or claim a new update.")
         return "\n".join(lines)

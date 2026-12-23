@@ -20,6 +20,7 @@ docs/release-notes/v4.2.4.md
 docs/release-notes/v4.2.5.md
 docs/release-notes/v4.2.6.md
 docs/release-notes/v4.2.7.md
+docs/release-notes/v4.2.8.md
 install.bat
 installer/Common.ps1
 installer/install.ps1
@@ -72,4 +73,5 @@ squadchatter/story/scripts/README.txt
 squadchatter/story/scripts/selbina.txt
 squadchatter/story/world.md
 squadchatter/talekeeper.py
+squadchatter/awareness.py
 squadchatter/tallies.py
