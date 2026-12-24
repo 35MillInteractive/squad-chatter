@@ -832,6 +832,7 @@ class Director:
         self.ps = player_story
         self.beats = []          # [(ts, text)] current scene beats (what was just played / said in a scripted scene)
         self.last_choice = ("", "")
+        self.camp_recent = []    # v4.3.0: fireside subjects used lately
 
     def cfg(self):
         c = self.cfg_get().get("talekeeper")
@@ -929,8 +930,10 @@ class Director:
         return items
 
     # ---- ambient topic choice
-    def choose_topic(self, rng, member, zone_name, weather=None, vtime=None, force=None, player=""):
-        """-> (source, hint). source in player_story | mission | zone | interest. Player story first (and always honoured)."""
+    def choose_topic(self, rng, member, zone_name, weather=None, vtime=None, force=None, player="", camp=None):
+        """-> (source, hint). source in player_story | mission | zone | interest | camp. Player story first (and always honoured).
+        camp: [(key, hint)] while the squad sits in the Mog Tent. It takes about half of what the player's story leaves, and
+        zone and mission talk step back for the squad's own lives."""
         c = self.cfg()
         ps_share = float(c.get("player_story_share", 0.35))
         ents = self.ps.entries()
@@ -938,7 +941,7 @@ class Director:
         have = {}
         if beats or ents:
             have["player_story"] = ps_share if not beats else max(ps_share, 0.6)
-        rest = {"zone": 0.5, "mission": 0.3, "interest": 0.2}
+        rest = {"zone": 0.1, "mission": 0.1, "interest": 0.3, "camp": 0.5} if camp else {"zone": 0.5, "mission": 0.3, "interest": 0.2}
         topics = self.story.topics() if self.story else []
         if not topics:
             rest.pop("mission")
@@ -999,5 +1002,9 @@ class Director:
             else:
                 it = topics_int[int(rng.random() * len(topics_int)) % len(topics_int)]
                 hint = "Maybe touch on: %s." % it["topic"]
+        elif pick == "camp":
+            pool = [x for x in camp if x[0] not in self.camp_recent] or camp
+            key, hint = pool[int(rng.random() * len(pool)) % len(pool)]
+            self.camp_recent = (self.camp_recent + [key])[-min(4, max(1, len(camp) - 1)):]
         self.last_choice = (pick, hint)
         return pick, hint

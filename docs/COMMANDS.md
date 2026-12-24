@@ -57,6 +57,8 @@ Styles: `fantasy` is in-character, `mmo` is fellow-player banter (pulls, TP, gea
 | `/sc play <scene>` | Play that scene now, ignoring `once`, cooldown, chance, and `needs`. The name is lowercased and spaces become underscores. |
 | `/sc story` | Print the current focus, in priority order: your own story (`story\player_story.md` and notes), the current scene beat if one is running, the mission/quest log, the zone, and the last topic the director chose. |
 | `/sc story add <text>` | Append a dated line to `story\player_story.md` and treat it as canon. You can also edit that file by hand. |
+| `/sc camp` | Show what the squad knows about your Mog Tent: style, seats, how you are resting and roughly how long is left. Needs the Mog Tent mod 0.2.6 or newer. |
+| `/sc camp on` / `off` | Turn camp talk on or off. Saved in `config.json`. |
 
 `/sc play <scene>` works in every mode, including `script`.
 

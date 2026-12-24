@@ -226,6 +226,20 @@ Group words (y'all, everyone, you two, and the rest of the list in `talekeeper.p
 
 In battle the chain is at most two speakers and there is no extra exchange.
 
+## camp
+
+Talk inside the Mog Tent (Mog Tent mod 0.2.6 or newer).
+
+| Key | Default | Meaning |
+|---|---|---|
+| `enabled` | `true` | Camp talk on or off. Same as `/sc camp on|off`. |
+| `sit_seconds` | `[60, 90]` | Seconds between small talk while you `/sit`. |
+| `stand_seconds` | `[120, 180]` | The same while you stand inside. |
+| `heal_seconds` | `[280, 320]` | The same while you `/heal`. One quiet line at a time. |
+| `moment_cooldown_seconds` | `45` | Least time between remarks on camp moments. |
+
+The three ranges scale with `idle_chatter_seconds` (300 = as written, 600 = half as often). `0` there turns small talk off in the tent too.
+
 ## talekeeper
 
 | Key | Default | Meaning |

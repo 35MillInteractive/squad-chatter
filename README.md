@@ -1,8 +1,17 @@
-# Squad Chatter 4.2.8
+# Squad Chatter 4.3.0
 
 Give your XI Forever Offline squad a voice, talk to guests and follow your story as you travel. The new Windows app runs the bridge between Ashita and your local model. You can also play written scenes without a model.
 
 **Playing on Forever 0.4.27 or later?** Open **Mods → Add from GitHub** and enter `35MillInteractive/squad-chatter`. Then [turn on the add-on and start the bridge](#install-from-the-mods-page). For a standalone install, use the [release zip](https://github.com/35MillInteractive/squad-chatter/releases/latest).
+
+## Squad Chatter 4.3.0
+
+- **Camp life in the Mog Tent.** With [Mog Tent](https://github.com/35MillInteractive/mog-tent) 0.2.6 or newer, the Tale Keeper knows which tent you're in, who sits by which station and whether you're sitting, standing or resting.
+- `/sit` for lively fireside talk, stand for a slower pace, or `/heal` for one quiet line now and then. Your own story still comes first.
+- Mates may react once when everyone settles in, when trouble passes or when it's nearly time to pack up. Trouble, leaving the tent or speaking up drops lines that were still waiting.
+- Written camp scenes play in script and mixed modes, so campfire talk works without AI too. See the `camp` trigger in the [scene guide](https://github.com/35MillInteractive/squad-chatter/blob/main/docs/SCENES.md).
+- `/sc camp` shows what your squad knows about the tent. `/sc camp on|off` turns camp talk on or off.
+- If you don't use Mog Tent, chat stays the same. If Forever's own squad chat is on, camp talk stays quiet.
 
 ## Squad Chatter 4.2.8
 
@@ -100,7 +109,7 @@ To uninstall, choose **Turn off** before **Remove from list**. Turning it off re
 
 ## Standalone Windows installer
 
-1. Download **SquadChatter-v4.2.8.zip** from [Releases](https://github.com/35MillInteractive/squad-chatter/releases/tag/v4.2.8) and extract it. The release zip includes the compiled app.
+1. Download **SquadChatter-v4.3.0.zip** from [Releases](https://github.com/35MillInteractive/squad-chatter/releases/tag/v4.3.0) and extract it. The release zip includes the compiled app.
 2. Close the game, Ashita, xiloader and any Squad Chatter app or bridge window. Double-click **`Install-SquadChatter.bat`**.
 3. Confirm your Forever folder. The installer copies the add-on, preserves your existing sheets and story, adds `/addon load squadchatter` to `Ashita\scripts\xiforever.txt` and creates a **SquadChatter Bridge** desktop shortcut. It can help you install Python and Ollama and pull the model.
 4. Open the shortcut and choose **Start the bridge**. Use **`Uninstall-SquadChatter.bat`** to remove a standalone installation.

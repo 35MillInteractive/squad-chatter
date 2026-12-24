@@ -14,7 +14,7 @@
 
 addon.name    = 'squadchatter';
 addon.author  = 'Eric Tapia / 35 Mill Interactive';
-addon.version = '4.2.8';
+addon.version = '4.3.0';
 addon.desc    = 'Extras pack for XI Forever 0.4.22 squad chat: linkshell, guests, scenes. Party lines stay with Forever when its squad chat is on.';
 addon.link    = '';
 
@@ -1232,6 +1232,7 @@ local HELP = {
     '/sc emotes on|off|test    squad & guests react to your emotes (/wave, /bow, /em ...)',
     '/sc guests | /sc guest add [name] | /sc guest drop <name>   NPC/bot guests (no name = target)',
     '/sc story  |  /sc story add <text>   show the story focus  |  add a line to your own story (canon)',
+    '/sc camp  |  /sc camp on|off   what the squad knows about your Mog Tent  |  camp talk on or off',
     '/sc pronouns he|she|they|auto   pronouns the squad uses for your character (auto = from race)',
     '/sc enable|disable <name> /sc status /sc reload /sc on|off /sc debug',
 };

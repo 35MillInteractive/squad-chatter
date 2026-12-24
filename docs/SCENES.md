@@ -59,6 +59,9 @@ These keys are reserved. They are not spoken.
 | `say` | Something you said (party, say, `/sc say`). Substring match, case-insensitive. `when: say moogli` matches "is moogli around". |
 | `level` | A level-up line. `when: level 20` matches only level 20. A trailing `+` is stripped and then the number must still equal the level exactly. It does not mean "20 or higher". |
 | `start` | The bridge receives `hello` from the addon (you zoned in or the bridge restarted) and the mode is `script` or `mixed`. It does not fire in `ai` mode. |
+| `camp` | You are at your Mog Tent. Use a moment (`pitched`, `moved`, `all_seated`, `calm`, `last_light`, `packed`, `expired`) or `quiet` for a lull inside. Add a tent style (`windy`) or `sit`, `stand`, `heal` to narrow it: `when: camp quiet sit`. |
+
+Camp scenes may use `{mate}`, `{mate2}` to `{mate5}`, and `{tanner}`, `{geologist}`, `{brewer}`, `{cook}`, `{blacksmith}` for whoever is seated there, plus `{player}` and `{style}`. If a needed seat is empty the scene is skipped. Trouble or leaving the tent stops it.
 
 In `ai` mode, zone / defeat / level / item / say triggers do not play scenes (only `/sc play` and, for `start`, the rule above). In `script` and `mixed`, a matching scene that passes `can_play` runs, and the AI does not also answer that same event.
 

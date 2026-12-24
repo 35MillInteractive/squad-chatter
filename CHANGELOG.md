@@ -1,5 +1,13 @@
 # SquadChatter changelog
 
+## v4.3.0
+
+- **Camp life in the Mog Tent:** with the Mog Tent mod 0.2.6 or newer, the Tale Keeper knows which tent you are in, who sits by which station and whether you are sitting, resting or standing. Fireside talk is lively on `/sit`, calmer while you stand and quiet on `/heal`. Your own story still comes first.
+- Mates react once to a few camp moments, such as everyone settling in. Trouble, leaving the tent or you speaking drops lines that were still waiting.
+- New `camp` trigger for written scenes, with `{mate}`, `{cook}` and other seat names. Works without AI in script mode.
+- `/sc camp` shows what the squad knows. `/sc camp on|off` turns camp talk on or off.
+- Without the tent nothing changes.
+
 ## v4.2.8
 
 - Squadmates pay closer attention to current party health and nearby enemies. Old warnings clear when conditions change.

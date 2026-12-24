@@ -29,7 +29,7 @@ import traceback
 import urllib.error
 import urllib.request
 
-VERSION = "4.2.8"
+VERSION = "4.3.0"
 
 # --------------------------------------------------------------------------- paths
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -50,6 +50,10 @@ try:
     import talekeeper as tk_mod
 except Exception:
     tk_mod = None
+try:
+    import camp as camp_mod
+except Exception:
+    camp_mod = None
 try:
     import tallies as tallies_mod
 except Exception:  # pragma: no cover
@@ -77,6 +81,7 @@ DEFAULT_CONFIG = {
               "altonis": "auto", "install_root": ""},
     "guests": {"enabled": True, "range_yalms": 15, "timeout_seconds": 300, "max_active": 3, "generic_enabled": True,
                "greet_on_join": True, "chime_chance": 30, "w_guest": 0.2, "w_guest_with_player": 0.35},
+    "camp": dict(camp_mod.DEFAULTS) if camp_mod else {},
     "nearby_mobs_radius": 35,
     "nearby_mobs_enabled": True,
     "nearby_mobs_stale_seconds": 20,
@@ -1106,6 +1111,9 @@ def save_state(s):
 
 # --------------------------------------------------------------------------- the bridge
 class Bridge:
+    camp, camp_token, camp_polled, camp_was_inside = None, 0, 0.0, False
+    camp_visited, camp_last_moment, camp_roll, camp_scene_end, camp_said = None, 0.0, 0.5, None, []
+
     def __init__(self, args):
         global PACKS
         self.args = args
@@ -1201,6 +1209,7 @@ class Bridge:
             except Exception as e:
                 log("!! tallies unavailable (%s)" % e)
         self.recent_player_lines = collections.deque(maxlen=4)   # v4.2.7: (time, text) for 'keep track for us' follow-ups
+        self.camp = camp_mod.Camp(self.forever_root, log) if camp_mod else None      # v4.3.0
         self.engine = None
         try:
             import sc_engine
@@ -1966,6 +1975,10 @@ class Bridge:
             user += "\n" + self.awareness_block(m, utterance, not direct or bool(counting)) + "\n"
         elif counting and getattr(self, "tallies", None) and self.tallies_enabled():
             user += "\n" + self.tallies.prompt_block(m.name) + "\n"
+        fire = None if checkin or getattr(m, "is_guest", False) else self.camp_inside()
+        if fire:
+            user += ("\n" + (camp_mod.short_fact(fire, self.player, m.name, [x.name for x in self.active_members()]) if direct else
+                             camp_mod.facts(fire, self.player, m.name, [x.name for x in self.active_members()])) + "\n")
         tone, gesture, mood_hint = None, "", ""
         if listener and tk_mod and not getattr(m, "is_guest", False):
             prev = getattr(self, "_social_turn", None)
@@ -3108,20 +3121,39 @@ class Bridge:
             return False
         return self.rng.random() * 100 < sc_.chance
 
-    def play_scene(self, sc_, manual=False):
+    def play_scene(self, sc_, manual=False, camp=None):
+        """camp: (cast, State) for a camp scene. It stops if the camp is disturbed, and a line counts only once spoken."""
+        steps = sc_.steps
+        if camp:
+            who, st = camp
+            steps = [tuple(camp_mod.fill(x, who, self.player, st.style_name) if isinstance(x, str) else x for x in s) for s in steps]
+            still = self.camp_guard(st.inside, by_player=False)
         sc_.last_played = now()
         if sc_.once and sc_.name not in self.state["played_once"]:
             self.state["played_once"].append(sc_.name)
             save_state(self.state)
         log("# scene: %s (%s)" % (sc_.name, sc_.title))
         gap = self.cfg["scene_line_gap_seconds"]
+
+        def later(t, fn, *notes):
+            if not camp:
+                self.schedule_at(t, fn)
+                for note in notes:
+                    note()
+                return
+
+            def go():
+                if still():
+                    for f in (fn,) + notes:
+                        f()
+            self.schedule_at(t, go)
         self.speech_end = max(now(), self.speech_end, self.scene_end)
         member_names = {m.name.lower(): m for m in self.active_members()}
         for a in [m for m in self.active_members()]:
             for al in a.aliases:
                 member_names.setdefault(al, a)
         first = True
-        for step in sc_.steps:
+        for step in steps:
             kind = step[0]
             if kind == "wait":
                 self.speech_end += float(step[1]) * self.cfg["delay_scale"]
@@ -3131,18 +3163,14 @@ class Bridge:
                         continue
                     t = max(now(), self.speech_end) + (0 if first else gap * self.cfg["delay_scale"])
                     self.speech_end = t
-                    self.schedule_at(t, lambda line=part: self.raw_emit(line.kind, "", line))
-                    self.mem.add("Narration", part, self.w("w_script_line"), True, "scene")
-                    if self.director:
-                        self.director.add_beat(str(part))
+                    later(t, lambda line=part: self.raw_emit(line.kind, "", line),
+                          lambda line=part: self.note_scene_line("Narration", line, str(line)))
                     first = False
             elif kind == "narr":
                 t = max(now(), self.speech_end) + (0 if first else gap * self.cfg["delay_scale"])
                 self.speech_end = t
-                self.schedule_at(t, lambda txt=step[1]: self.raw_emit("narr", "", txt))
-                self.mem.add("Narration", step[1], self.w("w_script_line"), True, "scene")
-                if self.director:
-                    self.director.add_beat(step[1])
+                later(t, lambda txt=step[1]: self.raw_emit("narr", "", txt),
+                      lambda txt=step[1]: self.note_scene_line("Narration", txt, txt))
                 first = False
             elif kind == "say":
                 spk, text = step[1], step[2]
@@ -3153,18 +3181,21 @@ class Bridge:
                 if absent is not None:
                     log("(scene line skipped: %s is not summoned or not enabled)" % absent.name)
                 elif mem_ is not None:
-                    self.schedule_at(t, lambda n=mem_.name, x=text: self.raw_emit("party", n, x))
-                    self.mem.add(mem_.name, text, self.w("w_script_line"), True, "scene")
-                    if self.director:
-                        self.director.add_beat("%s: %s" % (mem_.name, text))
+                    later(t, lambda n=mem_.name, x=text: self.raw_emit("party", n, x),
+                          lambda n=mem_.name, x=text: self.note_scene_line(n, x, "%s: %s" % (n, x)))
                 else:
-                    self.schedule_at(t, lambda n=spk, x=text: self.raw_emit("say", n, x))
-                    self.mem.add(spk, text, self.w("w_script_line"), True, "scene")
+                    later(t, lambda n=spk, x=text: self.raw_emit("say", n, x),
+                          lambda n=spk, x=text: self.note_scene_line(n, x))
                 first = False
             elif kind == "act":
                 t = max(now(), self.speech_end)
-                self.schedule_at(t, lambda toks=step[1]: self.run_action(toks))
+                later(t, lambda toks=step[1]: self.run_action(toks))
         self.scene_end = self.speech_end + self.cfg["scene_quiet_seconds"] * self.cfg["delay_scale"]
+
+    def note_scene_line(self, who, text, beat=None):
+        self.mem.add(who, text, self.w("w_script_line"), True, "scene")
+        if beat and self.director:
+            self.director.add_beat(beat)
 
     # wait steps are parsed as actions; convert here
     def schedule_at(self, t, fn):
@@ -4226,6 +4257,8 @@ class Bridge:
             return          # v4.2.4: no idle chatter during a cutscene
         if self.ambient_deferred() or self.in_conversation():
             return          # Give the player time to follow up.
+        if self.camp_was_inside and self.camp_inside():
+            return          # camp_idle sets the pace inside the tent
         if now() - self.last_idle < secs or now() - self.last_player_t > 900:
             return
         self.last_idle = now()
@@ -4240,13 +4273,244 @@ class Bridge:
         if lines:
             self.last_ambient = now()
 
-    def director_topic(self, m, force=None):
+    # ---- v4.3.0: camp life in the Mog Tent (camp.py reads the tent's signal; the Tale Keeper decides what is said)
+    def camp_opts(self):
+        return camp_mod.options(self.cfg)
+
+    def camp_state(self):
+        """What is true at camp right now, or None. Safe from any thread: it only reads the file."""
+        cp = getattr(self, "camp", None)
+        if cp is None or not self.camp_opts()["enabled"]:
+            return None
+        try:
+            s = cp.read(self.player, self.zone_id)
+            for x in (s.mates if s else ()):
+                m = self.find_member(x["name"])         # the squad sheet's spelling
+                x["name"] = m.name if m else x["name"]
+            return s
+        except Exception as e:
+            if not getattr(self, "_camp_err", None):
+                self._camp_err = True
+                log("!! camp signal ignored: %s" % e)
+            return None
+
+    def camp_inside(self):
+        s = self.camp_state()
+        return s if s and s.inside else None
+
+    def camp_guard(self, need_inside, by_player=True):
+        """Checked again when a line is due: still the same undisturbed camp, and the player has not started talking."""
+        tok, t0 = self.camp_token, now()
+
+        def still():
+            if tok != self.camp_token or self.in_fight or self.cs_active or not self.enabled:
+                return False
+            if by_player and (self.last_player_t > t0 or self.player_waiting()):
+                return False
+            return bool(self.camp_inside()) if need_inside else self.camp_opts()["enabled"]
+        return still
+
+    def player_waiting(self):
+        """The player said something that has not been handled yet."""
+        q = getattr(self, "events", None)
+        return any(e.get("t") == "chat" and e.get("self") for e in list(q.queue)) if q else False
+
+    def camp_say(self, m, situation, weight, still, most=0, to=None):
+        """Generate now, speak later, remember only what was really said."""
+        if not still():
+            return None
+        for ask in (situation, situation + (" Speak to %s directly and say you, not their name." % to if to else " Say something new.")):
+            lines = [l for l in self.gen_lines(m, ask, True) or [] if not (camp_mod.stale(str(l), self.camp_said) or camp_mod.claims_work(str(l)))]
+            spoken = [l for l in lines if not isinstance(l, narration.Action)]
+            if to and any(camp_mod.about_not_to(l, to) for l in spoken):
+                spoken = lines = []
+            if spoken:
+                break
+        if not spoken or not still():
+            return None         # better quiet than a repeat or a made-up meal
+        if most:
+            lines = spoken[:most]
+        self.camp_said = (self.camp_said + [str(l) for l in lines])[-14:]
+        t = max(now(), self.speech_end)
+        for i, l in enumerate(lines):
+            t += self.beat_gap(lines, i, self.cfg["reply_delay_seconds"] + (0.04 * len(l)) + (1.5 if i else 0.0)) * self.cfg["delay_scale"]
+
+            def go(l=l):
+                if still():
+                    self.raw_emit(l.kind if isinstance(l, narration.Action) else "party", m.name, l)
+                    self.mem.add(m.name, l, weight, False, "squad")
+            self.schedule_at(t, go)
+        self.speech_end = t
+        return lines
+
+    def camp_mates(self, s, seated=True):
+        """Mates who may talk at camp: summoned, talkative at all, and really on a cushion."""
+        sat = {n.lower() for n in s.seated()}
+        return [m for m in self.active_members() if m.talk > 0 and (not seated or m.name.lower() in sat)]
+
+    def camp_scene(self, what, s):
+        """A written scene for this moment, when one fits. True when it plays."""
+        if self.mode() not in ("script", "mixed") or self.party_step_aside():
+            return False
+        names = [m.name for m in self.active_members()]
+        for sc_ in self.scenes.values():
+            if not any(k == "camp" and camp_mod.scene_match(arg, what, s) for k, arg in sc_.triggers):
+                continue
+            who = camp_mod.cast(s, [x for st in sc_.steps for x in st if isinstance(x, str)], names, self.rng)
+            if who is None or not self.can_play(sc_):
+                continue
+            self.play_scene(sc_, camp=(who, s))
+            self.camp_scene_end = self.scene_end
+            return True
+        return False
+
+    def camp_hush(self, why):
+        """Drop every camp line still waiting."""
+        self.camp_token += 1
+        if self.scene_end == self.camp_scene_end:
+            self.scene_end = min(self.scene_end, now())
+        log("camp: quiet (%s)" % why)
+
+    def camp_busy(self):
+        return (not self.enabled or self.cs_active or self.in_fight or now() < self.scene_end or
+                self.ambient_deferred() or self.in_conversation())
+
+    def camp_tick(self):
+        if getattr(self, "camp", None) is None or now() - self.camp_polled < 1.0:
+            return
+        self.camp_polled = now()
+        s = self.camp_state()
+        was, self.camp_was_inside = self.camp_was_inside, bool(s and s.inside)
+        if was and not self.camp_was_inside:
+            self.camp_hush("the player left the tent, or trouble")
+        elif self.camp_was_inside and not was:
+            self.last_idle = now()          # settle in first
+        if s is None:
+            return
+        news = self.camp.news(s)
+        for what in news:
+            log("camp: %s" % what)
+            if what in ("entered", "all_seated"):
+                self.camp_visited = s.session, s.ends
+            elif what in ("packed", "expired") and self.camp_visited == (s.session, s.ends):
+                self.camp_visited = None
+                self.mem.add("EVENT", "%s and the squad made camp at %s in the %s Mog Tent." % (
+                    self.player, self.zone_name or "the wilds", s.style_name), self.w("w_player_event"), True, "event")
+        worth = [w for w in news if w in camp_mod.MOMENTS]
+        if worth:
+            self.camp_moment(worth[-1], s)
+        elif s.inside:
+            self.camp_idle(s)
+
+    def camp_moment(self, what, s):
+        chance, need_inside, words = camp_mod.MOMENTS[what]
+        if self.camp_busy() or (need_inside and not s.inside):
+            return
+        if what != "last_light" and now() - self.camp_last_moment < float(self.camp_opts()["moment_cooldown_seconds"]):
+            return
+        settled = what not in ("pitched", "moved")      # a word while setting up must not cost the first one by the fire
+        if self.camp_scene(what, s):
+            self.last_idle = now()
+            self.camp_last_moment = now() if settled else self.camp_last_moment
+            return
+        if not self.ai_allowed() or self.rng.random() >= chance:
+            return
+        pool = [(m, m.talk) for m in self.camp_mates(s, seated=need_inside)]
+        if not pool:
+            return
+        self.last_idle = self.last_ambient = now()
+        self.camp_last_moment = now() if settled else self.camp_last_moment
+        m = self.weighted_pick(pool)
+        self.camp_say(m, "%s React in character with one short spoken line. Do not start new plot." % camp_mod.fill(
+            words, {}, self.player, s.style_name), self.w("w_ambient"), self.camp_guard(need_inside), most=1)
+
+    def camp_idle(self, s):
+        secs = float(self.cfg["idle_chatter_seconds"])
+        if secs <= 0 or self.camp_busy():
+            return
+        if now() - self.last_idle < camp_mod.pace(s, self.camp_opts(), secs, self.camp_roll):
+            return
+        self.last_idle, self.camp_roll = now(), self.rng.random()
+        if self.camp_scene("quiet", s) or not self.ai_allowed():
+            return
+        pool = [(m, self.ambient_p(m, "")) for m in self.camp_mates(s)]
+        passed = [(m, p) for m, p in pool if self.rng.random() < max(p, 0.05) * 2]
+        if not passed:
+            return
+        m = self.weighted_pick(passed)
+        self.last_ambient = now()
+        src, hint = self.director_topic(m, camp=s)
+        still = self.camp_guard(True)
+        w = self.w("w_ambient")
+        if s.posture == "heal":
+            self.camp_say(m, "It is quiet in the tent and %s is resting. Murmur one short, gentle line. %s Do not start new plot." % (
+                self.player, hint), w, still, most=1)
+            return
+        lines = self.camp_say(m, "A quiet moment around the fire. Make easy small talk with the others. %s Do not start new plot." % hint, w, still)
+        # Sitting down with them is an invitation: someone answers, and sometimes it goes back once more.
+        first, chances = m, ((0.75, 0.35) if s.posture == "sit" else (0.3,))
+        others = [x for x in self.camp_mates(s) if x is not m]
+        if not lines or not others:
+            return
+        speaker, answerer = first, None
+        for chance in chances:
+            said = " ".join(l for l in lines if not isinstance(l, narration.Action))
+            if not said or self.rng.random() >= chance:
+                return
+            who = camp_mod.named(said, [x.name for x in self.camp_mates(s) if x is not speaker])
+            answerer = (self.find_member(who) if who else None) or answerer or self.weighted_pick([(x, x.talk) for x in others])
+            lines = self.camp_say(answerer, '%s just said by the fire: "%s". Answer %s with one short friendly line, on the same subject. Talk to %s as you.' % (
+                speaker.name, said, speaker.name, speaker.name), w, still, most=1, to=speaker.name)
+            if not lines:
+                return
+            speaker, answerer = answerer, speaker
+
+    def cmd_camp(self, rest):
+        S = self.say_sys
+        v = rest.strip().lower()
+        if v in ("on", "off"):
+            on = v == "on"
+            raw = read_json(P("config.json"), {}) or {}
+            mine = raw.get("camp") if isinstance(raw.get("camp"), dict) else {}
+            mine["enabled"] = on
+            raw["camp"] = mine
+            write_json(P("config.json"), raw)
+            self.cfg.setdefault("camp", {})["enabled"] = on
+            if not on:
+                self.camp_hush("turned off")
+            S("Camp talk: %s." % v)
+            return
+        if v:
+            S("Usage: /sc camp   |   /sc camp on|off")
+            return
+        if getattr(self, "camp", None) is None:
+            S("Camp talk is not available (see the bridge window).")
+            return
+        if not self.camp_opts()["enabled"]:
+            S("Camp talk is off. /sc camp on turns it back on.")
+            return
+        s = self.camp_state()
+        if s is None or not s.camp:
+            S("Camp talk is on. Camp: %s." % (self.camp.why or "no tent standing right now"))
+            return
+        S("Camp talk is on. %s tent, %s, %s left." % (s.style_name, "trouble outside" if s.trouble else
+          "you are inside (%s)" % s.posture if s.inside else "you are outside", camp_mod.time_left(s)))
+        if s.mates:
+            S("Seats: " + ", ".join("%s: %s%s" % (m["name"], m["station"], "" if m["seated"] else " (on the way)") for m in s.mates))
+        if self.party_step_aside():
+            S("Forever's own squad chat is on, so the squad does not talk through Squad Chatter. Turn that off for camp talk.")
+
+    def director_topic(self, m, force=None, camp=None):
         """(source, hint) from the Tale Keeper's prioritized blend; logs `talekeeper: topic <- source`."""
         c = self.cfg.get("talekeeper")
         if self.director is None or not (isinstance(c, dict) and c.get("enabled", True)):
             topics = sorted(m.interests, key=lambda i: -i["weight"])[:3]
             return "interest", (("Maybe touch on: %s." % self.rng.choice(topics)["topic"]) if topics else "")
-        src, hint = self.director.choose_topic(self.rng, m, self.zone_name, self.weather_id, self.vtime, force=force, player=self.player)
+        fire = None
+        if camp:
+            fire = camp_mod.topics(camp, m.name, [x.name for x in self.active_members()], self.recently_defeated(2700), rng=self.rng)
+        src, hint = self.director.choose_topic(self.rng, m, self.zone_name, self.weather_id, self.vtime, force=force, player=self.player,
+                                               **({"camp": fire} if fire else {}))
         if src:
             log("talekeeper: topic <- %s" % src)
         return src, hint
@@ -4300,6 +4564,8 @@ class Bridge:
                 self.cmd_emotes(rest)
             elif verb == "story":
                 self.cmd_story(rest)
+            elif verb == "camp" and camp_mod:
+                self.cmd_camp(rest)
             elif verb in ("track", "tally", "untrack", "tallies"):
                 if getattr(self, "tallies", None) is None:
                     S("Tallies are not available.")
@@ -4698,6 +4964,7 @@ class Bridge:
                     self.handle(ev)
                 if self.enabled and self.events.empty():
                     self.flush_goals()
+                self.camp_tick()
                 self.idle_tick()
                 self.forever_tick()
                 self.guest_timeout_tick()

@@ -75,3 +75,4 @@ squadchatter/story/world.md
 squadchatter/talekeeper.py
 squadchatter/awareness.py
 squadchatter/tallies.py
+squadchatter/camp.py
