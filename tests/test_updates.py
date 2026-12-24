@@ -21,7 +21,7 @@ class TestUpdate(unittest.TestCase):
         self.home = self.kit / "Ashita/addons/squadchatter"
         self.home.mkdir(parents=True)
         self.old = "4.2.0"
-        self.new = "4.3.1"
+        self.new = "4.3.2"
         self.tag = "v" + self.new
         self.name = "SquadChatter-" + self.tag + ".zip"
         self.prefix = self.name[:-4] + "/"
@@ -36,7 +36,7 @@ class TestUpdate(unittest.TestCase):
             p.parent.mkdir(exist_ok=True, parents=True)
             p.write_bytes(b'VERSION = "4.2.0"\n' if f == self.bridge else b"original")
         self.contents = {"squadchatter/" + k: b"default" for k in self.data}
-        self.contents.update({"squadchatter/" + self.bridge: b'VERSION = "4.3.1"\n',
+        self.contents.update({"squadchatter/" + self.bridge: b'VERSION = "4.3.2"\n',
                               "squadchatter/sc_update.py": b"stub", "squadchatter/SquadChatter.exe": b"MZnew",
                               "squadchatter/squadchatter.lua": b"new", "install.py": b"install"})
         self.make()

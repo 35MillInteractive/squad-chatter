@@ -14,7 +14,7 @@
 
 addon.name    = 'squadchatter';
 addon.author  = 'Eric Tapia / 35 Mill Interactive';
-addon.version = '4.3.1';
+addon.version = '4.3.2';
 addon.desc    = 'Extras pack for XI Forever 0.4.22 squad chat: linkshell, guests, scenes. Party lines stay with Forever when its squad chat is on.';
 addon.link    = '';
 
@@ -568,6 +568,11 @@ local function track_guest(idx, name)
     sc.tracked[idx] = { name = name, sid = sid, gone = 0 };
 end
 
+-- v4.3.2: the Mog Tent's work stations are furniture, not people.  Using one must not make it a guest or enter the story.
+-- They are entities the server adds while the tent stands, so their index is 0x700 or higher; a real NPC keeps its name.
+local TENT_STATIONS = { ['Hungry Hearth'] = true, ['Camp Desk'] = true, ['Cook'] = true, ['Brewer'] = true,
+                        ['Geologist'] = true, ['Blacksmith'] = true, ['Tanner'] = true };
+
 ashita.events.register('packet_out', 'squadchatter_packet_out', function (e)
     if (not sc.enabled) or e.injected then return; end
     if e.id == 0x01A then
@@ -579,7 +584,7 @@ ashita.events.register('packet_out', 'squadchatter_packet_out', function (e)
             if cat == 0 then
                 local idx = d:byte(0x08 + 1) + d:byte(0x09 + 1) * 256;
                 local name = entity_name(idx);
-                if name ~= nil and #name > 0 and idx >= 0x400 then
+                if name ~= nil and #name > 0 and idx >= 0x400 and not (idx >= 0x700 and TENT_STATIONS[name]) then
                     track_guest(idx, name);
                     send({ t = 'npc', name = name, idx = idx, how = 'talk', id = sc.zone_id, party = party_list() });
                 end

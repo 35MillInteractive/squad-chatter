@@ -1,5 +1,10 @@
 # SquadChatter changelog
 
+## v4.3.2
+
+- **Mog Tent stations stay out of your story.** The Mog Tent's new camp points (Hungry Hearth, Camp Desk, Cook and so on) are furniture. Using one no longer makes it a guest who joins the chat. Real NPCs with the same name still do.
+- No other change from 4.3.1.
+
 ## v4.3.1
 
 - Forever v0.5: the Mods page offers Squad Chatter on v0.5 as well as v0.4. Squad mates there are characters of their own; the roster, party and camp talk read them the same way.
