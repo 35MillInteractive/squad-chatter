@@ -29,7 +29,7 @@ import traceback
 import urllib.error
 import urllib.request
 
-VERSION = "4.3.0"
+VERSION = "4.3.1"
 
 # --------------------------------------------------------------------------- paths
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))

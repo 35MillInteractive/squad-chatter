@@ -1,5 +1,10 @@
 # SquadChatter changelog
 
+## v4.3.1
+
+- Forever v0.5: the Mods page offers Squad Chatter on v0.5 as well as v0.4. Squad mates there are characters of their own; the roster, party and camp talk read them the same way.
+- No other change from 4.3.0.
+
 ## v4.3.0
 
 - **Camp life in the Mog Tent:** with the Mog Tent mod 0.2.6 or newer, the Tale Keeper knows which tent you are in, who sits by which station and whether you are sitting, resting or standing. Fireside talk is lively on `/sit`, calmer while you stand and quiet on `/heal`. Your own story still comes first.

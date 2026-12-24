@@ -1,10 +1,10 @@
 {
   "id": "squadchatter",
   "name": "Squad Chatter",
-  "version": "4.3.0",
+  "version": "4.3.1",
   "author": "35Mill_",
   "description": "Your squad talks back: local AI party chat, guest NPCs, story scenes and a linkshell. Open it to start the bridge.",
-  "supports": ["v0.4.*"],
+  "supports": ["v0.4.*", "v0.5.*"],
   "update": {"github": "35MillInteractive/squad-chatter", "asset": "squadchatter-*.zip"},
   "install": "install.py",
   "database": false,
