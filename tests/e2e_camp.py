@@ -137,8 +137,26 @@ def forever():
     return [("nobody talks twice while Forever's squad chat is on", not chat, chat), ("/sc camp explains it", c, s)]
 
 
-with ThreadPoolExecutor(3) as ex:
-    for f in [ex.submit(x) for x in (script, ai, forever)]:
+def station():
+    """v4.3.3: a line waits for the mate's station, in the file the tent reads, and never in chat or memory."""
+    r = Run("ai")
+    f = lambda: read(r.dst, "bridge", "mogtent-lines.txt")
+    end = time.time() + 20
+    while time.time() < end and "|blacksmith|hello|Kade|" not in f():
+        r.signal(posture="stand", said=[])
+        time.sleep(1)
+    text = f()
+    q = [x["messages"][-1]["content"] for x in mock_ollama.REQUESTS if "walked up to your station" in x["messages"][-1]["content"]]
+    chat, mem = r.chat(), read(r.dst, "memory", "log.jsonl") + read(r.dst, "memory", "memory.json")
+    out = r.stop()
+    return [("a station line is ready", text.startswith("SC-STATION 1 ") and " Cassidy\n" in text and "|blacksmith|hello|Kade|" in text and text.endswith("\nend\n"), text),
+            ("the model knew the station", bool(q) and "You work the anvil" in q[0] and "nobody is cooking" not in q[0], q),
+            ("it is not said in chat by the add-on", not chat, chat), ("nor remembered", "handle it" not in mem, mem),
+            ("no errors (station)", "!! error" not in out and "Traceback" not in out, out)]
+
+
+with ThreadPoolExecutor(4) as ex:
+    for f in [ex.submit(x) for x in (script, ai, forever, station)]:
         for row in f.result():
             check(*row)
 sys.exit(1 if fails else 0)

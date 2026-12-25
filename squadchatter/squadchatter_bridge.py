@@ -29,7 +29,7 @@ import traceback
 import urllib.error
 import urllib.request
 
-VERSION = "4.3.2"
+VERSION = "4.3.3"
 
 # --------------------------------------------------------------------------- paths
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -1210,6 +1210,7 @@ class Bridge:
                 log("!! tallies unavailable (%s)" % e)
         self.recent_player_lines = collections.deque(maxlen=4)   # v4.2.7: (time, text) for 'keep track for us' follow-ups
         self.camp = camp_mod.Camp(self.forever_root, log) if camp_mod else None      # v4.3.0
+        self.shelf = camp_mod.Shelf() if camp_mod else None      # v4.3.3
         self.engine = None
         try:
             import sc_engine
@@ -1976,7 +1977,9 @@ class Bridge:
         elif counting and getattr(self, "tallies", None) and self.tallies_enabled():
             user += "\n" + self.tallies.prompt_block(m.name) + "\n"
         fire = None if checkin or getattr(m, "is_guest", False) else self.camp_inside()
-        if fire:
+        if fire and getattr(self._tl, "at_station", False):
+            user += "\n" + camp_mod.work_facts(fire, self.player, m.name) + "\n"
+        elif fire:
             user += ("\n" + (camp_mod.short_fact(fire, self.player, m.name, [x.name for x in self.active_members()]) if direct else
                              camp_mod.facts(fire, self.player, m.name, [x.name for x in self.active_members()])) + "\n")
         tone, gesture, mood_hint = None, "", ""
@@ -4387,6 +4390,7 @@ class Bridge:
             self.last_idle = now()          # settle in first
         if s is None:
             return
+        self.station_lines(s)
         news = self.camp.news(s)
         for what in news:
             log("camp: %s" % what)
@@ -4401,6 +4405,42 @@ class Bridge:
             self.camp_moment(worth[-1], s)
         elif s.inside:
             self.camp_idle(s)
+
+    def station_lines(self, s):
+        """v4.3.3: keep a few lines ready for the mates who work a station (Mog Tent 0.2.15 and newer).
+        Written ahead of time from their sheet and the Tale Keeper's topics. Nothing here is remembered as story."""
+        if s.said is None or not s.inside:
+            return
+        shelf, t = self.shelf, time.time()
+        said = shelf.spent(s, t)
+        if said:
+            self.camp_said = (self.camp_said + said)[-14:]
+            self.last_idle = max(self.last_idle, now() - 20.0)      # they just spoke: small talk can wait a little
+        shelf.write(P("bridge", shelf.FILE), s.owner, t)
+        if t < shelf.next or self.camp_busy() or self.player_waiting() or not self.ai_allowed():
+            return
+        job = shelf.missing(s, t)
+        m = self.find_member(job[2]["name"]) if job else None
+        if not m or m not in self.camp_mates(s):
+            shelf.next = t + 5.0
+            return
+        station, kind, mate = job
+        hint = self.director_topic(m)[1]
+        self._tl.at_station = True
+        try:
+            got = self.gen_lines(m, camp_mod.work_ask(kind, self.player, hint)) or []
+        finally:
+            self._tl.at_station = False
+        text = camp_mod.work_line([ascii_chat(l) for l in got if not isinstance(l, narration.Action)], self.player, kind,
+                                  [x.name for x in self.active_members()])
+        ready = [x["text"] for x in shelf.items]
+        if text and not camp_mod.stale(text, self.camp_said + ready):
+            shelf.add(station, kind, mate, text, time.time())
+            log("camp: %s has a line ready at the %s station" % (m.name, station))
+            shelf.write(P("bridge", shelf.FILE), s.owner, time.time())
+            shelf.next = time.time() + 4.0
+        else:
+            shelf.next, shelf.rest[(station, kind)] = time.time() + 8.0, time.time() + 90.0
 
     def camp_moment(self, what, s):
         chance, need_inside, words = camp_mod.MOMENTS[what]

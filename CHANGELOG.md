@@ -1,5 +1,12 @@
 # SquadChatter changelog
 
+## v4.3.3
+
+- **Your squad's own words at the Mog Tent stations.** With Mog Tent 0.2.15 or newer, the Tale Keeper prepares a few lines for each mate who works a station, from their personality, their background and your story. The tent shows them when you click a station or get something there. They are ready ahead of time, so nothing waits for the model.
+- Prices, items and points always come from the tent itself. Station lines are never written into the squad's memory or story.
+- With no model, in script mode, or with `/sc camp off`, the tent uses its own lines.
+- Mates now know the stations can be used for Camp Points, instead of saying nobody works there.
+
 ## v4.3.2
 
 - **Mog Tent stations stay out of your story.** The Mog Tent's new camp points (Hungry Hearth, Camp Desk, Cook and so on) are furniture. Using one no longer makes it a guest who joins the chat. Real NPCs with the same name still do.

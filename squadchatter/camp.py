@@ -68,8 +68,12 @@ class State:
         for m in (d.get("mates") or [])[:5]:
             name = _word(m.get("name"))
             if name:
-                self.mates.append({"name": name, "station": _word(m.get("station")).lower(), "seated": m.get("seated") is True})
+                self.mates.append({"name": name, "tent": name, "station": _word(m.get("station")).lower(), "seated": m.get("seated") is True})
         self.moments = [(int(m["id"]), str(m["name"]), float(m["time"])) for m in (d.get("moments") or [])[-8:]]
+
+        # Camp points (Mog Tent 0.2.15): which station lines were spoken. None when this tent does not ask for any.
+        said = d.get("said")
+        self.said = [int(x) for x in said[-40:]] if isinstance(said, list) else None
 
     def station_of(self, name):
         for m in self.mates:
@@ -164,6 +168,14 @@ PROPS = ("The stations are part of the tent and belong to nobody. They are not i
          "nothing has been made, and nothing there can be made, taken or given away.")
 
 
+PROPS_WORK = ("The stations are part of the tent. {player} can step up to one to spend Camp Points, and whoever sits there looks after it. "
+              "Nobody is making anything right now, and nothing is promised, sold or given away in small talk.")
+
+
+def about_props(s, player):
+    return PROPS if s.said is None else PROPS_WORK.replace("{player}", player)
+
+
 def named(text, names):
     """The mate a line is about or meant for: someone called by name with a comma first, else the first one named."""
     hits = [(0 if re.search(r"(?:^|[.!?] )%s,|, %s\b" % (n, n), text) else 1, text.find(n), n) for n in map(re.escape, names)
@@ -218,7 +230,7 @@ def facts(s, player, speaker, present, t=None):
     out.append("%s is %s." % (player, {"sit": "sitting with you, in the mood to talk", "heal": "resting quietly to recover",
                                        "stand": "on their feet inside the tent"}[s.posture]))
     out.append("The camp can stay for %s." % time_left(s, t))
-    out.append("Everyone is just sitting and resting. " + PROPS + " Only mention seats, mates and things listed here.")
+    out.append("Everyone is just sitting and resting. " + about_props(s, player) + " Only mention seats, mates and things listed here.")
     return "\n".join(out)
 
 
@@ -227,7 +239,7 @@ def short_fact(s, player, speaker, present):
     here = [m["name"] for m in s.mates if m["seated"] and m["name"].lower() in {str(p).lower() for p in present}
             and m["name"].lower() != str(speaker or "").lower()]
     return "CAMP: You are sitting around the fire inside the %s Mog Tent with %s%s, just resting. %s" % (
-        s.style_name, ", ".join([player] + here), ". Your cushion is next to " + near if near else "", PROPS)
+        s.style_name, ", ".join([player] + here), ". Your cushion is next to " + near if near else "", about_props(s, player))
 
 
 # Several ways in, so mates do not all open with the same line.
@@ -255,6 +267,99 @@ def topics(s, speaker, present, defeated=(), hooks=(), rng=random):
     for h in list(hooks)[:3]:
         out.append(("hook", 'Draw naturally on this from your own background: "%s".' % h))
     return out
+
+
+# ---- v4.3.3: a mate's own words at the station they work. The tent shows them; it keeps lines of its own for when there are none.
+WORK = {
+    "cook": "You look after the food at the butcher block and stockpot: snacks, warm meals and drinks.",
+    "brewer": "You look after the shelf of bottles: potions, ethers and medicine.",
+    "geologist": "You look after the crystals and make rings, earrings and necklaces a little better.",
+    "blacksmith": "You work the anvil and make weapons, armor and shields a little better.",
+    "tanner": "You work the hide frame, make leather, cloth, capes and belts a little better, and keep the quivers.",
+}
+ASK = {
+    "hello": "{player} just walked up to your station for something. Greet them with one short spoken line and invite them to choose or to show you a piece.",
+    "done": "{player} just got what they wanted at your station. Send them off with one short spoken line. You do not say what it was.",
+}
+_NOT_YOURS = re.compile(r"\d|\b(?:points?|gil|prices?|priced|costs?|pay|paid|free|gift|discount|on the house|two|three|four|five|six|seven|eight|nine|ten|"
+                        r"twenty|dozen|hundred|thousand)\b", re.I)
+
+
+def work_facts(s, player, speaker):
+    st = s.station_of(speaker)
+    return ("CAMP: You are inside the %s Mog Tent with %s, around the fire. This is a safe, quiet place. Tonight you work a station. %s "
+            "The tent itself says the prices and what is for sale, so you never mention a price, a number, or a named item, and you never say something is finished or free." % (
+                s.style_name, player, WORK.get(st, "")))
+
+
+def work_ask(kind, player, hint):
+    return ("%s Say it the way only you would say it. Speak to %s directly. If it fits in a few words, let this color the line: %s "
+            "At most eighteen words. Do not start new plot." % (ASK[kind].replace("{player}", player), player, hint or "your own background."))
+
+
+# A goodbye cannot know what was bought, so it names nothing.
+_GOODS = re.compile(r"\b(?:rings?|earrings?|necklaces?|crystals?|gems?|jewel(?:s|ry)?|swords?|blades?|dagg?ers?|axes?|weapons?|armou?r|shields?|helms?|capes?|cloaks?|"
+                    r"mantles?|belts?|boots|gloves|quivers?|arrows?|bolts?|bullets?|bottles?|potions?|ethers?|elixirs?|remed(?:y|ies)|stews?|soups?|breads?|"
+                    r"milk|juice|eggs?|fish|meat|pies?)\b", re.I)
+
+
+def work_line(parts, player, kind="hello", squad=()):
+    """One line that may stand on the station, or ''. The business part is the tent's alone."""
+    parts = [str(p).strip() for p in parts]
+    text = " ".join(parts)
+    if len(text) > 115 and parts:
+        text = parts[0]
+    text = text[:max(map(text.rfind, ".!?")) + 1]       # a sentence the model did not finish is left out
+    if re.search(r"[.!?]\s*[,;:]|^\W*[,;:]", text) or any(re.search(r"\b%s\b" % re.escape(n), text, re.I) for n in squad):
+        return ""           # broken, or said to somebody else than the player
+    if kind == "done" and _GOODS.search(text):
+        return ""
+    if not 4 <= len(text) <= 115 or "|" in text or _NOT_YOURS.search(text) or about_not_to(text, player):
+        return ""
+    return text
+
+
+class Shelf:
+    """A few lines ready for every station, so that nobody waits for a model when they click."""
+    FILE = "mogtent-lines.txt"
+    KEEP = 1200.0           # talk about the hour or the last fight gets old
+    PLAN = (("hello", 1), ("done", 1), ("hello", 2))
+
+    def __init__(self):
+        self.items, self.last_id, self.written, self.body, self.next, self.rest = [], 0, 0.0, None, 0.0, {}
+
+    def spent(self, s, t):
+        """Take away what the tent has said, or what is old. -> the lines that were said."""
+        ids = set(s.said or ())
+        said = [x["text"] for x in self.items if x["id"] in ids]
+        self.items = [x for x in self.items if x["id"] not in ids and t - x["time"] < self.KEEP]
+        return said
+
+    def missing(self, s, t=0.0):
+        """-> (station, kind, mate) to write next, or None when every station is stocked. One that did not work out waits its turn."""
+        for kind, n in self.PLAN:
+            for m in s.mates:
+                if m["seated"] and m["station"] in WORK and t >= self.rest.get((m["station"], kind), 0.0) and n > sum(
+                        x["station"] == m["station"] and x["kind"] == kind and x["tent"] == m["tent"] for x in self.items):
+                    return m["station"], kind, m
+        return None
+
+    def add(self, station, kind, m, text, t):
+        self.last_id = max(self.last_id + 1, int(t))
+        self.items.append({"id": self.last_id, "station": station, "kind": kind, "tent": m["tent"], "text": text, "time": t})
+
+    def write(self, path, owner, t):
+        """At once when something changed, else every ten seconds: an old file means nobody is there."""
+        body = "".join("%d|%s|%s|%s|%s\n" % (x["id"], x["station"], x["kind"], x["tent"], x["text"]) for x in self.items)
+        if not body and self.body is None or body == self.body and t - self.written < 10:
+            return
+        try:
+            with open(path + ".tmp", "w", encoding="ascii", errors="replace", newline="\n") as f:
+                f.write("SC-STATION 1 %d %s\n%send\n" % (t, owner, body or "\n"))
+            os.replace(path + ".tmp", path)
+            self.body, self.written = body, t
+        except OSError:         # the tent is reading it: next second
+            pass
 
 
 def pace(s, opts, idle_seconds, roll):

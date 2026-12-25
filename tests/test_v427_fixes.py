@@ -171,7 +171,7 @@ class TestNearbyMobs(BridgeCase):
         self.assertIn("nearby_mobs", lua)
         self.assertIn("player_weapon", lua)
         self.assertIn("\\127%d?%s*$", lua)
-        self.assertIn("addon.version = '4.3.2'", lua)
+        self.assertIn("addon.version = '4.3.3'", lua)
 
 
 class TestTallies(BridgeCase):
@@ -360,7 +360,7 @@ class TestSkillchains(BridgeCase):
         self.assertTrue(saved["skillchains"]["include_player"])
 
     def test_version(self):
-        self.assertEqual(bridge.VERSION, "4.3.2")
+        self.assertEqual(bridge.VERSION, "4.3.3")
 
 
 if __name__ == "__main__":
