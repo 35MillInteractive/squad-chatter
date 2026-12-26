@@ -1,5 +1,9 @@
 # SquadChatter changelog
 
+## v4.3.4
+
+- Start the Windows app and bridge on add-on load with an opt-out. Reuse an open window and guard against duplicate bridges.
+
 ## v4.3.3
 
 - **Your squad's own words at the Mog Tent stations.** With Mog Tent 0.2.15 or newer, the Tale Keeper prepares a few lines for each mate who works a station, from their personality, their background and your story. The tent shows them when you click a station or get something there. They are ready ahead of time, so nothing waits for the model.

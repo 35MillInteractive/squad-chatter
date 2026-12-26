@@ -29,7 +29,7 @@ import traceback
 import urllib.error
 import urllib.request
 
-VERSION = "4.3.3"
+VERSION = "4.3.4"
 
 # --------------------------------------------------------------------------- paths
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -5157,7 +5157,28 @@ def main():
     args = ap.parse_args()
     if args.home:
         HOME = os.path.abspath(args.home)
-    Bridge(args).run()
+    # The desktop app and start_bridge scripts must never consume the same outbox twice.
+    folder = os.path.join(HOME, "bridge")
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, "running.lock"), "a+b") as lock:
+        if not lock.tell():
+            lock.write(b"1")
+            lock.flush()
+        lock.seek(0)
+        try:
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            import errno
+            if exc.errno not in (errno.EACCES, errno.EAGAIN):
+                raise
+            print("A bridge is already running for this add-on.")
+            return
+        Bridge(args).run()
 
 
 if __name__ == "__main__":

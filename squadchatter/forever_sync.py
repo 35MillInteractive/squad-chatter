@@ -1011,7 +1011,7 @@ def process_running(needle="squad_chat.py"):
             import subprocess
             r = subprocess.run(["powershell", "-NoProfile", "-Command",
                                 "Get-CimInstance Win32_Process | Select-Object -ExpandProperty CommandLine"],
-                               capture_output=True, text=True, timeout=8,
+                               capture_output=True, text=True, errors="replace", timeout=8,
                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             return needle.lower() in (r.stdout or "").lower()
         hits = 0

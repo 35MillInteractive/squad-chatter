@@ -29,17 +29,28 @@ namespace SquadChatterApp {
 public static class Program {
  [STAThread]
  public static int Main(string[] args) {
-  bool first;
-  using (var mutex = new Mutex(true, "Local\\SquadChatterApp", out first)) {
-   if (!first) {
-    MessageBox.Show("Squad Chatter is already open.", "Squad Chatter", MessageBoxButton.OK, MessageBoxImage.Information);
-    return 0;
+  var options = Options.Parse(args);
+  var home = options.FindAddon();
+  if (options.Play && home == null) return 1;
+  // Create before the mutex so concurrent PLAY requests survive WPF initialization.
+  var key = (home ?? "").TrimEnd('\\', '/').ToUpperInvariant();
+  using (var hash = System.Security.Cryptography.SHA256.Create())
+  using (var play = new EventWaitHandle(false, EventResetMode.AutoReset,
+      @"Local\SquadChatterPlay-" + BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(key))))) {
+   bool first;
+   using (var mutex = new Mutex(true, "Local\\SquadChatterApp", out first)) {
+    if (!first) {
+     if (options.Play) { play.Set(); return 0; }
+     MessageBox.Show("Squad Chatter is already open.", "Squad Chatter", MessageBoxButton.OK, MessageBoxImage.Information);
+     return 0;
+    }
+    var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
+    using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("Skin.xaml"))
+     app.Resources = (ResourceDictionary)XamlReader.Load(s);
+    var w = new MainWindow(options, play);
+    if (options.Play) { w.ShowActivated = false; w.WindowState = WindowState.Minimized; }
+    app.Run(w);
    }
-   var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
-   using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("Skin.xaml"))
-    app.Resources = (ResourceDictionary)XamlReader.Load(s);
-   var w = new MainWindow(Options.Parse(args));
-   app.Run(w);
   }
   return 0;
  }
@@ -48,11 +59,13 @@ public static class Program {
 // ------------------------------------------------------------------ command line and where the add-on is
 public class Options {
  public string Kit, Server, Addon;
+ public bool Play;
  public static Options Parse(string[] a) {
   var o = new Options();
   for (int i = 0; i < a.Length; i++) {
    string next = i + 1 < a.Length ? a[i + 1] : null;
    switch (a[i].ToLowerInvariant()) {
+    case "--play": o.Play = true; break;
     case "--kit": o.Kit = next; i++; break;
     case "--server": o.Server = next; i++; break;
     case "--addon": o.Addon = next; i++; break;
@@ -150,14 +163,24 @@ public class Bridge {
   }
  }
 
+ public static bool ExternalRunning(string home) {
+  try {
+   using (var file = File.Open(Path.Combine(home, "bridge", "running.lock"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) {
+    file.ReadByte(); // Windows enforces the Python bridge's byte-range lock.
+   }
+  } catch (IOException e) { return (e.HResult & 65535) == 33; }
+  catch (UnauthorizedAccessException) { }
+  return false;
+ }
+
  public void Run() {
   if (Running) return;
-  try { File.Delete(Path.Combine(Home, "bridge", "stop.request")); } catch { }
   proc = new Process { StartInfo = Start(Python, Home, "-u squadchatter_bridge.py"), EnableRaisingEvents = true };
   proc.OutputDataReceived += (s, e) => { if (e.Data != null) Line?.Invoke(e.Data); };
   proc.ErrorDataReceived += (s, e) => { if (e.Data != null) Line?.Invoke("!! " + e.Data); };
   proc.Exited += (s, e) => { int code = -1; try { code = proc.ExitCode; } catch { } Exited?.Invoke(code); };
-  proc.Start();
+  try { proc.Start(); }
+  catch { proc.Dispose(); proc = null; throw; }
   Started = DateTime.Now;
   proc.BeginOutputReadLine();
   proc.BeginErrorReadLine();
@@ -221,7 +244,7 @@ public class MainWindow : Window {
  readonly Dictionary<string, string> speakerColor = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
  string player = "";
  int chatCount, logCount;
- bool closing, wantRestart;
+ bool closing, wantRestart, ready, externalBridge;
 
  // controls that change
  Button startBtn;
@@ -230,7 +253,7 @@ public class MainWindow : Window {
  StackPanel checks, chatList, emptyHint;
  ScrollViewer chatScroll;
  TextBox logBox;
- CheckBox autoStart, showSystem;
+ CheckBox autoStart, startOnPlay, showSystem;
  readonly Dictionary<string, Button> modeButtons = new Dictionary<string, Button>();
  DispatcherTimer clock;
  // the checklist panel can fold away so the conversation gets the whole window
@@ -244,10 +267,10 @@ public class MainWindow : Window {
  Button playBtn;
  Slider volume;
  StackPanel musicBar;
- bool musicOn = true, loadingSettings;
+ bool musicOn = true, loadingSettings, quietPlay;
  double musicVolume = 0.25;
 
- public MainWindow(Options o) {
+ public MainWindow(Options o, EventWaitHandle play) {
   opts = o;
   Title = "Squad Chatter";
   Width = 1120; Height = 780; MinWidth = 860; MinHeight = 560;
@@ -269,7 +292,10 @@ public class MainWindow : Window {
   bridge.Line += l => Dispatcher.BeginInvoke(new Action(() => OnLine(l)));
   bridge.Exited += code => Dispatcher.BeginInvoke(new Action(() => OnExited(code)));
   clock = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-  clock.Tick += (s, e) => UpdateRunState();
+  clock.Tick += (s, e) => {
+   UpdateRunState();
+   if (ready && play.WaitOne(0) && !closing && !handingOff && startBtn.IsEnabled) StartBridge();
+  };
   clock.Start();
   Loaded += async (s, e) => await Startup();
   Closing += OnClosing;
@@ -325,7 +351,10 @@ public class MainWindow : Window {
   Grid.SetRow(body, 1); root.Children.Add(body);
 
   checks = Stack();
-  autoStart = new CheckBox { Content = T("Start the bridge when Squad Chatter opens", 13, White), Margin = new Thickness(0, 10, 0, 0) };
+  startOnPlay = new CheckBox { Content = T("Open app and start bridge on PLAY", 13, White), IsChecked = true, Margin = new Thickness(0, 10, 0, 0) };
+  startOnPlay.Checked += (s, e) => SaveSettings();
+  startOnPlay.Unchecked += (s, e) => SaveSettings();
+  autoStart = new CheckBox { Content = T("Start bridge when opened manually", 13, White), Margin = new Thickness(0, 10, 0, 0) };
   autoStart.Checked += (s, e) => SaveSettings();
   autoStart.Unchecked += (s, e) => SaveSettings();
   var modeRow = Row();
@@ -338,7 +367,7 @@ public class MainWindow : Window {
   }
   var tools = Row(Btn("Open folder", OpenFolder, "small"), Btn("Check again", async () => await Refresh(), "small"));
   var checkScroll = new ScrollViewer { Content = checks, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(0, 0, 4, 0) };
-  var settings = Stack(T("HOW YOUR SQUAD TALKS", 12, Dim, true), Gap(modeRow, 0, 8), autoStart, Gap(tools, 0, 12));
+  var settings = Stack(T("HOW YOUR SQUAD TALKS", 12, Dim, true), Gap(modeRow, 0, 8), startOnPlay, autoStart, Gap(tools, 0, 12));
   var left = new Grid();
   left.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
   left.RowDefinitions.Add(new RowDefinition());
@@ -471,6 +500,7 @@ public class MainWindow : Window {
 
  // ---------------------------------------------------------------- start up and status
  async Task Startup() {
+  ready = false;
   home = opts.FindAddon();
   if (home == null) {
    subtitle.Text = "The Squad Chatter add-on was not found.";
@@ -485,7 +515,8 @@ public class MainWindow : Window {
   ApplyPanel();
   StartMusic();
   await Refresh();
-  if (autoStart.IsChecked == true && startBtn.IsEnabled && !bridge.Running) await Toggle();
+  ready = true;
+  if ((opts.Play || autoStart.IsChecked == true) && !closing && startBtn.IsEnabled) StartBridge();
  }
 
  void PickFolder() {
@@ -637,13 +668,15 @@ public class MainWindow : Window {
   }
   song.Volume = musicVolume;
   musicBar.Visibility = Visibility.Visible;
-  if (musicOn) song.Play();
+  quietPlay = opts.Play;
+  if (musicOn && !quietPlay) song.Play();
   SetPlayLabel();
  }
 
  void ToggleMusic() {
   if (song == null) return;
-  musicOn = !musicOn;
+  musicOn = quietPlay || !musicOn;
+  quietPlay = false;
   if (musicOn) song.Play(); else song.Pause();
   SetPlayLabel();
   SaveSettings();
@@ -651,7 +684,7 @@ public class MainWindow : Window {
 
  void SetPlayLabel() {
   var tb = playBtn.Content as TextBlock;
-  if (tb != null) tb.Text = musicOn ? "Pause" : "Play";
+  if (tb != null) tb.Text = musicOn && !quietPlay ? "Pause" : "Play";
  }
 
  // ---------------------------------------------------------------- the bridge
@@ -665,7 +698,17 @@ public class MainWindow : Window {
    UpdateRunState();
    return;
   }
-  if (bridge.Python == null || home == null) return;
+  StartBridge();
+ }
+
+ void StartBridge() {
+  if (bridge.Running || bridge.Python == null || home == null) return;
+  if (Bridge.ExternalRunning(home)) {
+   externalBridge = true;
+   AddLog("A separate bridge is already running for this add-on. Leaving it in control.");
+   return;
+  }
+  externalBridge = false;
   AddLog("--- starting the bridge (" + DateTime.Now.ToString("HH:mm:ss") + ") ---");
   try { bridge.Run(); }
   catch (Exception e) { AddLog("!! The bridge could not start: " + e.Message); return; }
@@ -682,6 +725,17 @@ public class MainWindow : Window {
 
  void UpdateRunState() {
   bool on = bridge.Running;
+  if (!on && externalBridge) {
+   externalBridge = Bridge.ExternalRunning(home);
+   if (externalBridge) {
+    runState.Text = "Bridge running separately";
+    runState.Foreground = B(Green);
+    runDot.Background = B(Green);
+    startBtn.IsEnabled = false;
+    return;
+   }
+   startBtn.IsEnabled = bridge.Python != null;
+  }
   runDot.Background = B(on ? Green : Dim);
   PomTempo(on);
   if (on) {
@@ -810,6 +864,7 @@ public class MainWindow : Window {
     var j = new JavaScriptSerializer().Deserialize<J>(File.ReadAllText(SettingsPath));
     Func<string, bool, bool> flag = (k, d) => j != null && j.ContainsKey(k) && j[k] is bool ? (bool)j[k] : d;
     loadingSettings = true;
+    startOnPlay.IsChecked = flag("start_on_play", true);
     autoStart.IsChecked = flag("auto_start", false);
     panelHidden = flag("panel_hidden", false);
     musicOn = flag("music_on", true);
@@ -822,7 +877,7 @@ public class MainWindow : Window {
 
  void SaveSettings() {
   if (SettingsPath == null || loadingSettings) return;
-  var j = new J { { "auto_start", autoStart.IsChecked == true }, { "panel_hidden", panelHidden },
+  var j = new J { { "start_on_play", startOnPlay.IsChecked == true }, { "auto_start", autoStart.IsChecked == true }, { "panel_hidden", panelHidden },
                   { "music_on", musicOn }, { "music_volume", Math.Round(musicVolume, 2) } };
   try { File.WriteAllText(SettingsPath, new JavaScriptSerializer().Serialize(j)); } catch { }
  }

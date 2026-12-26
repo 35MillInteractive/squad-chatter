@@ -152,8 +152,8 @@ def _install(ctx):
     ctx.state["version"] = ctx.mod_version
     ctx.log("Squad Chatter %s: %d program files placed; %d of your own files kept%s."
             % (ctx.mod_version or "", placed, kept, "; %d new example files added" % new_player if new_player else ""))
-    ctx.log("Next: turn on 'squadchatter' on the launcher's Addons page, then open Squad Chatter with the Open button "
-            "on the Mods page to start the bridge.")
+    ctx.log("Next: turn on 'squadchatter' on the launcher's Addons page, then press PLAY. "
+            "On Windows the app and bridge start when the add-on loads.")
     ctx.log("For Full Squad Chatter (your mates talk through Squad Chatter): pick Living world and leave "
             "RULES > AI CHAT 'Squad mates talk' off.")
 

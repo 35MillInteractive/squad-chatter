@@ -51,7 +51,15 @@ lua.globals().SQUADCHATTER_CLOCK = lambda: time.time()
 lua.globals().setup(DST, lambda mode, msg: injected.append((mode, msg)), lambda m: printed.append(str(m)))
 lua.execute("dofile(...)", os.path.join(DST, "squadchatter.lua"))
 G = lua.globals()
+launches = []
+G.ashita.misc = lua.table(execute=lambda *args: launches.append(args))
 G.fire("load", None)
+if os.name == "nt":
+    check("PLAY uses the installed app once", launches == [(os.path.join(DST, "SquadChatter.exe"), "--play", 7)], launches)
+    with open(os.path.join(DST, "app_settings.json"), "w") as prefs:
+        json.dump({"start_on_play": False}, prefs)
+    G.fire("load", None)
+    check("PLAY respects opt-out", len(launches) == 1)
 def text(mode, msg):
     G.fire("text_in", lua.table(mode=mode, message=msg, injected=False, blocked=False, indent=False))
 def tick(n=3):
@@ -84,7 +92,7 @@ check("duplicate 0x056 not re-sent", sum(1 for e in ql if e["ptype"] == 0xFFFF) 
 check("qlog hex is the 32 bytes from 0x04", all(len(e["hex"]) == 64 for e in ql), [len(e["hex"]) for e in ql])
 check("0x057 forwarded with weather id and vana time", any(e["id"] == 6 and e["tp"] == 725 for e in wx), wx)
 check("weather deduped within a Vana'diel hour, new weather sent", len(wx) == 2 and wx[-1]["id"] == 12, wx)
-check("addon version bumped", "4.3.3" in open(os.path.join(DST, "squadchatter.lua")).read().split("addon.version")[1][:20])
+check("addon version bumped", "4.3.4" in open(os.path.join(DST, "squadchatter.lua")).read().split("addon.version")[1][:20])
 check("help mentions /sc story", "/sc story" in open(os.path.join(DST, "squadchatter.lua")).read())
 # bridge decodes exactly what the addon sent
 sys.path.insert(0, SRC)

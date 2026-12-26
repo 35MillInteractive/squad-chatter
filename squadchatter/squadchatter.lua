@@ -2,7 +2,8 @@
     SquadChatter - Ashita v4 addon
     Part of the "Tale Keeper" kit for FFXI Forever (XI Forever Offline).
 
-    What it does (and ONLY this):
+    What it does:
+      * requests the Windows app and bridge once when the add-on loads
       * watches your chat log + a few game events (zone, level, kills ...)
       * appends them as JSON lines to  bridge\outbox.jsonl
       * reads lines the Python bridge writes to  bridge\inbox.txt
@@ -14,7 +15,7 @@
 
 addon.name    = 'squadchatter';
 addon.author  = 'Eric Tapia / 35 Mill Interactive';
-addon.version = '4.3.3';
+addon.version = '4.3.4';
 addon.desc    = 'Extras pack for XI Forever 0.4.22 squad chat: linkshell, guests, scenes. Party lines stay with Forever when its squad chat is on.';
 addon.link    = '';
 
@@ -1308,6 +1309,23 @@ end);
 ---------------------------------------------------------------------------
 -- load / unload
 ---------------------------------------------------------------------------
+-- PLAY loads enabled addons. Never launch from a frame, zone or incoming chat event.
+local function start_on_play(base)
+    if base == '' or not ashita.misc or not ashita.misc.execute then return end
+    local ffi = require('ffi')
+    if ffi.os ~= 'Windows' then return end
+    pcall(ffi.cdef, 'const char *wine_get_version(void);')
+    if pcall(function () return ffi.load('ntdll').wine_get_version end) then return end
+    local prefs = io.open(base .. '/app_settings.json', 'rb')
+    if prefs then
+        local settings = prefs:read('*a')
+        prefs:close()
+        if settings:match('"start_on_play"%s*:%s*false') then return end
+    end
+    local exe = base .. '\\SquadChatter.exe'
+    if ashita.fs.exists(exe) then ashita.misc.execute(exe, '--play', 7) end
+end
+
 ashita.events.register('load', 'squadchatter_load', function ()
     local base = tostring(addon.path or ''):gsub('[\\/]+$', '');
     sc.dir    = base .. '/bridge/';
@@ -1320,6 +1338,7 @@ ashita.events.register('load', 'squadchatter_load', function ()
     if f ~= nil then sc.in_offset = f:seek('end') or 0; f:close(); end
 
     sc.hello_sent = false;
+    if not pcall(start_on_play, base) then sys('Could not open Squad Chatter. Use Open on the Mods page.'); end
     sys('Squad Chatter 4.0 extras loaded. When Forever squad chat is on, talk in party chat (Forever answers). /sc help');
 end);
 
