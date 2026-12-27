@@ -1,5 +1,9 @@
 # SquadChatter changelog
 
+## v4.3.5
+
+- **Linkshell chat stays in the linkshell.** What you or others say in a real linkshell no longer reaches your squad: no replies, no "No enabled squad members" message, and nothing is remembered. Your own Squad Chatter linkshell (`/sc ls`) works as before.
+
 ## v4.3.4
 
 - Start the Windows app and bridge on add-on load with an opt-out. Reuse an open window and guard against duplicate bridges.

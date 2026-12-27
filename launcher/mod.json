@@ -1,7 +1,7 @@
 {
   "id": "squadchatter",
   "name": "Squad Chatter",
-  "version": "4.3.4",
+  "version": "4.3.5",
   "author": "35Mill_",
   "description": "Your squad talks back: local AI party chat, guest NPCs, story scenes and a linkshell. PLAY starts the app and bridge on Windows.",
   "supports": ["v0.4.*", "v0.5.*"],
