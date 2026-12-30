@@ -56,9 +56,9 @@ def _bridge_running():
     try:
         r = subprocess.run(["powershell", "-NoProfile", "-Command",
                             "Get-CimInstance Win32_Process | Select-Object -ExpandProperty CommandLine"],
-                           capture_output=True, text=True, timeout=20,
+                           capture_output=True, timeout=20,
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        return "squadchatter_bridge.py" in (r.stdout or "").lower()
+        return b"squadchatter_bridge.py" in (r.stdout or b"").lower()
     except Exception:
         return False
 

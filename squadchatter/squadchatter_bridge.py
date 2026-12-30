@@ -29,7 +29,7 @@ import traceback
 import urllib.error
 import urllib.request
 
-VERSION = "4.3.5"
+VERSION = "4.3.6"
 
 # --------------------------------------------------------------------------- paths
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -3500,7 +3500,7 @@ class Bridge:
 
     def on_chat(self, ev):
         if ev.get("ch") == "ls":
-            # v4.3.5: real linkshell chat is for the people in it, never for the squad: no reply, no memory, no commands.
+            # v4.3.6: real linkshell chat is for the people in it, never for the squad: no reply, no memory, no commands.
             # optional: a REAL /l line you type is treated as chat to the fake LS (never to the squad)
             if self.ls and self.ls.cfg().get("hook_real_ls") and ev.get("self") and ev.get("text"):
                 self.ls.player_says(ev.get("text", ""))

@@ -1,5 +1,9 @@
 # SquadChatter changelog
 
+## v4.3.6
+
+- Checked with Forever v0.5.10. Finds a running bridge more reliably on Windows, whatever the system language.
+
 ## v4.3.5
 
 - **Linkshell chat stays in the linkshell.** What you or others say in a real linkshell no longer reaches your squad: no replies, no "No enabled squad members" message, and nothing is remembered. Your own Squad Chatter linkshell (`/sc ls`) works as before.
